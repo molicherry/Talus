@@ -32,6 +32,17 @@ func TestExcerpt(t *testing.T) {
 }
 
 func TestBuildTargetURL(t *testing.T) {
+	credentials := map[string]string{
+		"BACKEND_PATH": "v1//tmp/../jobs/",
+		"LABEL":        "a b?#%",
+		"TOKEN":        "x%2By",
+		"PATH_VALUE":   "a+b",
+		"QUERY_VALUE":  "a%2Bb",
+		"FIRST":        "{{SECOND}}",
+		"SECOND":       "{{FIRST}}",
+		"FIRST}}long":  "specific",
+	}
+	replacer := newRelayCredentialReplacer(credentials)
 	cases := []struct {
 		name    string
 		baseURL string
@@ -56,10 +67,19 @@ func TestBuildTargetURL(t *testing.T) {
 		{"trailing slash preserved", "https://svc.example.com", "/api/x/", "https://svc.example.com/api/x/"},
 		{"encoded dots not treated as segments (URL-escaped, same as JoinPath)", "https://svc.example.com", "/api/%2E%2E/admin", "https://svc.example.com/api/%252E%252E/admin"},
 		{"dot segment with query kept", "https://svc.example.com", "/api/../admin?a=1", "https://svc.example.com/admin?a=1"},
+		{"path credential with multiple segments", "https://svc.example.com/root", "/{{BACKEND_PATH}}", "https://svc.example.com/root/v1/jobs/"},
+		{"reserved characters in path credential", "https://svc.example.com", "/prefix-{{LABEL}}/end", "https://svc.example.com/prefix-a%20b%3F%23%25/end"},
+		{"credentials in base path and query", "https://svc.example.com/{{BACKEND_PATH}}?token={{TOKEN}}", "/list", "https://svc.example.com/v1/jobs/list?token=x%2By"},
+		{"request query with repeated keys and escapes", "https://svc.example.com?base={{TOKEN}}", "/list?k=%2f&k={{TOKEN}}", "https://svc.example.com/list?k=%2f&k=x%2By"},
+		{"separate path and query credentials", "https://svc.example.com", "/x/{{PATH_VALUE}}?v={{QUERY_VALUE}}", "https://svc.example.com/x/a+b?v=a%2Bb"},
+		{"percent escape in path credential", "https://svc.example.com", "/x/{{QUERY_VALUE}}", "https://svc.example.com/x/a%252Bb"},
+		{"unknown credential in path and query", "https://svc.example.com", "/{{MISSING}}?v={{MISSING}}", "https://svc.example.com/%7B%7BMISSING%7D%7D?v={{MISSING}}"},
+		{"replace credentials once in path and query", "https://svc.example.com", "/{{FIRST}}/{{SECOND}}?first={{FIRST}}&second={{SECOND}}", "https://svc.example.com/%7B%7BSECOND%7D%7D/%7B%7BFIRST%7D%7D?first={{SECOND}}&second={{FIRST}}"},
+		{"prefer the longer matching placeholder", "https://svc.example.com", "/{{FIRST}}long}}", "https://svc.example.com/specific"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := buildTargetURL(c.baseURL, c.path)
+			got, err := buildTargetURL(c.baseURL, c.path, replacer)
 			if err != nil {
 				t.Fatalf("buildTargetURL(%q, %q) error: %v", c.baseURL, c.path, err)
 			}
@@ -70,8 +90,34 @@ func TestBuildTargetURL(t *testing.T) {
 	}
 }
 
+func TestBuildTargetURLCollapsesConsecutiveSlashes(t *testing.T) {
+	const host = "https://svc.example.com"
+	replacer := newRelayCredentialReplacer(map[string]string{"BACKEND_PATH": "a//b"})
+	cases := []struct {
+		name    string
+		baseURL string
+		path    string
+		want    string
+	}{
+		{"base path", host + "//dbl", "/x", host + "/dbl/x"},
+		{"request path", host, "/x//a/b", host + "/x/a/b"},
+		{"credential value", host, "/x/{{BACKEND_PATH}}", host + "/x/a/b"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := buildTargetURL(c.baseURL, c.path, replacer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != c.want {
+				t.Errorf("target URL = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestBuildTargetURLInvalidBase(t *testing.T) {
-	if _, err := buildTargetURL("://bad", "/api"); err == nil {
+	if _, err := buildTargetURL("://bad", "/api", strings.NewReplacer()); err == nil {
 		t.Error("expected error for invalid base URL")
 	}
 }
