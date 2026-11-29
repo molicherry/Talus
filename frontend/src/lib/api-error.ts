@@ -1,5 +1,6 @@
 import i18n from "../i18n";
 import { ApiClientError } from "./api-client";
+import { groupByField, type FieldMessage } from "./field-messages";
 
 type TranslateFn = (key: string, params?: Record<string, string | number>) => string;
 
@@ -42,18 +43,18 @@ export function translateApiError(
  * them instead of silently keeping the last one.
  */
 export function apiFieldErrorList(err: unknown, t: TranslateFn): Record<string, string[]> {
-  if (!(err instanceof ApiClientError)) return {};
-  // Null prototype: a field literally named "toString" must allocate its own
-  // list, not resolve to the inherited method and fail on push.
-  const out = Object.create(null) as Record<string, string[]>;
+  // Both branches return the same null-prototype dictionary, so a caller that
+  // probes a field name never reads through Object.prototype.
+  if (!(err instanceof ApiClientError)) return groupByField([]);
+  const entries: FieldMessage[] = [];
   for (const detail of err.details ?? []) {
     const label = i18n.has(`fields.${detail.field}`) ? t(`fields.${detail.field}`) : detail.field;
     const key = reasonKey(detail.reason);
     const message =
       key && i18n.has(key) ? t(key, { ...detail.params, field: label }) : t("errors.validation_failed");
-    (out[detail.field] ??= []).push(message);
+    entries.push({ field: detail.field, message });
   }
-  return out;
+  return groupByField(entries);
 }
 
 /**

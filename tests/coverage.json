@@ -527,6 +527,17 @@
           "automation_status": "implemented",
           "required": true,
           "verification": "Collapse consecutive slashes in the base path, request path and expanded path credential values."
+        },
+        {
+          "implementation_id": "impl-01-02-field-messages",
+          "run_id": "frontend-node",
+          "implementation": {
+            "path": "frontend/tests/field-messages.test.mjs",
+            "symbol": "field-messages"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Group field-level messages on a null-prototype map so Object.prototype member names such as toString and constructor allocate their own list."
         }
       ]
     },
