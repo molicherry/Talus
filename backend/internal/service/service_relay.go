@@ -7,13 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vpsmanager/backend/internal/model"
 	"github.com/vpsmanager/backend/internal/pkg/crypto"
@@ -81,16 +84,16 @@ func NewServiceRelayService(repo *repository.ServiceRepo, masterKey *crypto.Mast
 	}
 }
 
-// CreateServiceInput is the validated input for creating a service.
+// CreateServiceInput holds the fields accepted when creating or updating a service.
 type CreateServiceInput struct {
-	Name            string
-	DisplayName     string
-	BaseURL         string
-	Credentials     map[string]string
-	CredentialHints map[string]string
-	Description     *string
-	UsageGuide      *string
-	ServerID        *uint
+	Name            string            `json:"name"`
+	DisplayName     string            `json:"display_name"`
+	BaseURL         string            `json:"base_url"`
+	Credentials     map[string]string `json:"credentials"`
+	CredentialHints map[string]string `json:"credential_hints"`
+	Description     *string           `json:"description,omitempty"`
+	UsageGuide      *string           `json:"usage_guide,omitempty"`
+	ServerID        *uint             `json:"server_id,omitempty"`
 }
 
 // RelayInput is the validated relay request body.
@@ -105,32 +108,45 @@ type RelayInput struct {
 // RelayModes are the accepted relay modes; the empty value means standard.
 var RelayModes = map[string]bool{"": true, "standard": true, "bounded_stream": true}
 
-// validateAndEncryptCredentials validates the input fields and encrypts the credential map
-// with a freshly generated salt. Create and Update share this helper to prevent rule drift.
-func (s *ServiceRelayService) validateAndEncryptCredentials(input CreateServiceInput) (encryptedCreds map[string]string, hints map[string]string, salt []byte, err error) {
+const maxUsageGuideRunes = 20000
+
+func (input CreateServiceInput) validate() error {
+	var details []server.ErrorDetail
 	if input.Name == "" {
-		return nil, nil, nil, fmt.Errorf("name is required")
+		details = append(details, server.NewErrorDetail("name", server.ReasonRequired, nil))
 	}
 	if input.BaseURL == "" {
-		return nil, nil, nil, fmt.Errorf("base_url is required")
-	}
-	if !strings.HasPrefix(input.BaseURL, "http://") && !strings.HasPrefix(input.BaseURL, "https://") {
-		return nil, nil, nil, fmt.Errorf("base_url must start with http:// or https://")
+		details = append(details, server.NewErrorDetail("base_url", server.ReasonRequired, nil))
+	} else if u, err := url.Parse(input.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		details = append(details, server.NewErrorDetail("base_url", server.ReasonInvalidBaseURL, nil))
 	}
 	if len(input.Credentials) == 0 {
-		return nil, nil, nil, fmt.Errorf("at least one credential is required")
+		details = append(details, server.NewErrorDetail("credentials", server.ReasonAtLeastOne, nil))
 	}
+	for _, key := range slices.Sorted(maps.Keys(input.Credentials)) {
+		if input.Credentials[key] == "" {
+			details = append(details, server.NewErrorDetail("credentials", server.ReasonCredentialValueRequired, map[string]any{"key": key}))
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(input.CredentialHints)) {
+		if _, ok := input.Credentials[key]; !ok {
+			details = append(details, server.NewErrorDetail("credential_hints", server.ReasonCredentialHintUnknownKey, map[string]any{"key": key}))
+		}
+	}
+	if input.UsageGuide != nil && utf8.RuneCountInString(*input.UsageGuide) > maxUsageGuideRunes {
+		details = append(details, server.NewErrorDetail("usage_guide", server.ReasonMaxLength, map[string]any{"max": maxUsageGuideRunes}))
+	}
+	if len(details) > 0 {
+		return server.NewValidationError(details)
+	}
+	return nil
+}
 
+func (s *ServiceRelayService) encryptCredentials(input CreateServiceInput) (encryptedCreds map[string]string, hints map[string]string, salt []byte, err error) {
 	hints = input.CredentialHints
 	if hints == nil {
 		hints = map[string]string{}
 	}
-	for k := range hints {
-		if _, ok := input.Credentials[k]; !ok {
-			return nil, nil, nil, fmt.Errorf("credential_hints key '%s' does not match any credential", k)
-		}
-	}
-
 	salt, err = crypto.GenerateSalt()
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("generate salt: %w", err)
@@ -142,9 +158,6 @@ func (s *ServiceRelayService) validateAndEncryptCredentials(input CreateServiceI
 	}
 	encryptedCreds = make(map[string]string, len(input.Credentials))
 	for k, v := range input.Credentials {
-		if v == "" {
-			return nil, nil, nil, fmt.Errorf("credential '%s' value is required", k)
-		}
 		encrypted, encErr := cipher.Encrypt(k, []byte(v))
 		if encErr != nil {
 			return nil, nil, nil, fmt.Errorf("encrypt '%s': %w", k, encErr)
@@ -157,7 +170,10 @@ func (s *ServiceRelayService) validateAndEncryptCredentials(input CreateServiceI
 
 // Create validates, encrypts, and stores a new service.
 func (s *ServiceRelayService) Create(ctx context.Context, input CreateServiceInput) (*model.Service, error) {
-	encryptedCreds, hints, salt, err := s.validateAndEncryptCredentials(input)
+	if err := input.validate(); err != nil {
+		return nil, err
+	}
+	encryptedCreds, hints, salt, err := s.encryptCredentials(input)
 	if err != nil {
 		return nil, fmt.Errorf("create service: %w", err)
 	}
@@ -223,6 +239,12 @@ func (s *ServiceRelayService) GetCredentials(ctx context.Context, id uint) (map[
 
 // Update fully replaces an existing service's fields and credentials with a new salt.
 func (s *ServiceRelayService) Update(ctx context.Context, id uint, input CreateServiceInput) (*model.Service, error) {
+	// Validate before reading the row: a malformed payload fails the same way
+	// for any id, so the answer does not depend on the service existing and the
+	// check stays reachable without a repository.
+	if err := input.validate(); err != nil {
+		return nil, err
+	}
 	existing, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -231,7 +253,7 @@ func (s *ServiceRelayService) Update(ctx context.Context, id uint, input CreateS
 		return nil, fmt.Errorf("update service %d: %w", id, err)
 	}
 
-	encryptedCreds, hints, salt, err := s.validateAndEncryptCredentials(input)
+	encryptedCreds, hints, salt, err := s.encryptCredentials(input)
 	if err != nil {
 		return nil, fmt.Errorf("update service %d: %w", id, err)
 	}
@@ -439,23 +461,17 @@ func (s *ServiceRelayService) relayFromService(ctx context.Context, svc *model.S
 		creds[k] = string(plain)
 	}
 
-	// Build target URL. Preserves any query string in the relay path —
-	// url.JoinPath escapes '?' into %3F and silently drops query parameters,
-	// which broke parameterized requests (e.g. Dokploy tRPC endpoints that pass
-	// all arguments via ?input=...).
-	targetURL, err := buildTargetURL(svc.BaseURL, input.Path)
+	replacer := newRelayCredentialReplacer(creds)
+	targetURL, err := buildTargetURL(svc.BaseURL, input.Path, replacer)
 	if err != nil {
 		result.Outcome, result.Reason = "rejected", server.ReasonInvalidRelayPath
 		return result, server.NewAppError(http.StatusBadRequest, server.ReasonInvalidRelayPath)
 	}
 
-	// Substitute placeholders in path.
-	targetURL = substitute(targetURL, creds)
-
 	// Build request.
 	var bodyReader io.Reader
 	if input.Body != nil && string(input.Body) != "null" {
-		bodyStr := substitute(string(input.Body), creds)
+		bodyStr := replacer.Replace(string(input.Body))
 		bodyReader = bytes.NewReader([]byte(bodyStr))
 	}
 
@@ -468,7 +484,7 @@ func (s *ServiceRelayService) relayFromService(ctx context.Context, svc *model.S
 	// Set headers with placeholder substitution.
 	if input.Headers != nil {
 		for k, v := range input.Headers {
-			req.Header.Set(substitute(k, creds), substitute(v, creds))
+			req.Header.Set(replacer.Replace(k), replacer.Replace(v))
 		}
 	}
 
@@ -636,61 +652,41 @@ func (s *ServiceRelayService) relayFromService(ctx context.Context, svc *model.S
 	return result, nil
 }
 
-// substitute replaces all {{key}} placeholders in the input string.
-func substitute(input string, credentials map[string]string) string {
-	for k, v := range credentials {
-		input = strings.ReplaceAll(input, "{{"+k+"}}", v)
+// newRelayCredentialReplacer matches placeholders in the original input once.
+func newRelayCredentialReplacer(credentials map[string]string) *strings.Replacer {
+	keys := slices.Sorted(maps.Keys(credentials))
+	pairs := make([]string, 0, 2*len(keys))
+	// When one placeholder is a prefix of another, try the longer match first.
+	for _, key := range slices.Backward(keys) {
+		pairs = append(pairs, "{{"+key+"}}", credentials[key])
 	}
-	return input
+	return strings.NewReplacer(pairs...)
 }
 
-// buildTargetURL joins a service base URL with a relay path, preserving any
-// query string embedded in the path.
-//
-// url.JoinPath escapes '?' into %3F, silently dropping query parameters —
-// services like Dokploy (tRPC over HTTP) pass every argument via ?input=...,
-// so the escaped form made parameterized requests unusable through relay.
-// This builds the URL manually so ?query survives.
-func buildTargetURL(baseURL, path string) (string, error) {
+// buildTargetURL expands credentials in the joined path before URL.String escapes it.
+func buildTargetURL(baseURL, path string, replacer *strings.Replacer) (string, error) {
 	base, err := url.Parse(baseURL)
 	if err != nil {
 		return "", err
 	}
 
-	relPath := path
-	rawQuery := ""
-	if i := strings.Index(path, "?"); i >= 0 {
-		relPath = path[:i]
-		rawQuery = path[i+1:]
-	}
-
-	basePath := strings.TrimSuffix(base.Path, "/")
-	rel := strings.TrimPrefix(relPath, "/")
-	switch {
-	case basePath == "" && rel == "":
-		base.Path = "/"
-	case rel == "":
-		base.Path = basePath + "/"
-	default:
-		base.Path = basePath + "/" + rel
-	}
-
-	// Normalize dot segments (./, ../) the way url.JoinPath did, so relay
-	// paths behave identically to the pre-query-fix behavior. Preserve a
-	// trailing slash if the caller sent one.
-	base.Path = cleanRelayPath(base.Path)
+	// Split the query first. url.JoinPath would escape the '?' in a relay
+	// path as %3F, putting parameters such as Dokploy's tRPC input in the path.
+	relPath, rawQuery, _ := strings.Cut(path, "?")
+	joinedPath := strings.TrimSuffix(base.Path, "/") + "/" + strings.TrimPrefix(relPath, "/")
+	base.Path = cleanRelayPath(replacer.Replace(joinedPath))
 
 	// Only override the base URL's own query when the relay path carries one;
 	// otherwise keep the base URL's query string.
 	if rawQuery != "" {
 		base.RawQuery = rawQuery
 	}
+	base.RawQuery = replacer.Replace(base.RawQuery)
 	return base.String(), nil
 }
 
-// cleanRelayPath removes dot segments from a path while preserving an
-// explicit trailing slash. Encoded dots (%2E) are untouched — cleaning only
-// applies to literal '.'/'..' segments.
+// cleanRelayPath resolves literal "." and ".." segments and collapses
+// consecutive slashes while preserving an explicit trailing slash.
 func cleanRelayPath(p string) string {
 	if p == "" || p == "/" {
 		return p

@@ -7,13 +7,14 @@ cd "$(dirname "$0")/.."   # frontend/
 # 1. Compile every source that has tests. Adding a test file alone does NOT
 #    wire up its module — add a `compile <src> <name>` line here too, otherwise
 #    the test silently fails to import and the suite never exercises it.
-compile() { # <src> <outName>
+compile() { # <src> <outName> [tsc options...]
   local src="$1" out="$2" tmp outfile
+  shift 2
   tmp="$(mktemp -d)"
   if ! env -u NODE_ENV npx tsc "$src" \
     --ignoreConfig --outDir "$tmp" \
     --module esnext --moduleResolution bundler --target es2022 \
-    --skipLibCheck --esModuleInterop 2>"$tmp/tsc.log"; then
+    --skipLibCheck --esModuleInterop "$@" 2>"$tmp/tsc.log"; then
     echo "✗ tsc failed for $src"
     cat "$tmp/tsc.log"
     rm -rf "$tmp"
@@ -36,6 +37,15 @@ compile src/features/monitoring/lib/chart-config.ts chart-config
 sed 's|"../../types/metric-axes"|"./.compiled-metric-axes.mjs"|g' tests/.compiled-chart-config.mjs > tests/.compiled-chart-config-standalone.mjs
 compile src/features/auth/lib/api-key-error.ts api-key-error
 compile src/lib/unauthorized.ts unauthorized
+compile src/lib/field-messages.ts field-messages
+# The API client uses Vite's import.meta.env and i18n imports JSON locales.
+compile src/lib/api-error.ts api-error --types vite/client --resolveJsonModule
+# Load the Node stubs and the same field-messages module used by the test.
+sed -e 's|"../i18n"|"./.stub-i18n.mjs"|' \
+    -e 's|"./api-client"|"./.stub-api-client.mjs"|' \
+    -e 's|"./field-messages"|"./.compiled-field-messages.mjs"|' \
+    tests/.compiled-api-error.mjs > tests/.compiled-api-error-imports.mjs
+mv tests/.compiled-api-error-imports.mjs tests/.compiled-api-error.mjs
 compile src/features/usage-logs/lib/session.ts usage-session
 # Runtime enum validation imports the usage protocol's constant lists.
 compile src/features/usage-logs/types.ts usage-types

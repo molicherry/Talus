@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { useSecret } from "../../../lib/use-secret";
 import { SecretLoadState } from "../../../components/ui/secret-load-state";
-import { translateApiError } from "../../../lib/api-error";
+import { apiFieldErrors, translateApiError } from "../../../lib/api-error";
 import { Button } from "../../../components/ui/button";
 import { Field, Input, Label, Select, Textarea } from "../../../components/ui/field";
 import { useTranslation } from "../../../i18n";
@@ -64,6 +64,8 @@ export function ServiceForm({ service }: ServiceFormProps) {
   const {
     register,
     handleSubmit,
+    getValues,
+    setError,
     control,
     formState: { errors },
   } = useForm<MetadataValues>({
@@ -105,6 +107,30 @@ export function ServiceForm({ service }: ServiceFormProps) {
       credentials: result.credentials,
       credential_hints: result.credential_hints,
     };
+    const onError = (error: unknown) => {
+      const fields = apiFieldErrors(error, t);
+      // A stored base URL the user did not touch gets an inline error on its own
+      // input. Everything else goes to the banner, including a base URL the user
+      // has already edited (an inline error there would point at text they just
+      // changed), so the server's specific reason is never replaced by a generic
+      // "validation failed".
+      const inlineBaseURL =
+        fields.base_url && getValues("base_url") === metadata.base_url ? fields.base_url : null;
+      if (inlineBaseURL) {
+        setError("base_url", { type: "server", message: inlineBaseURL }, { shouldFocus: true });
+      }
+      const banner = Object.entries(fields)
+        .filter(([field]) => !(inlineBaseURL && field === "base_url"))
+        .map(([, message]) => message);
+      if (banner.length > 0) {
+        setError("root.server", { type: "server", message: banner.join(" ") });
+      } else if (!inlineBaseURL) {
+        setError("root.server", { type: "server", message: translateApiError(error, t) });
+      }
+      if (!inlineBaseURL) {
+        toast.error(t(isEdit ? "service.toast.updateFailed" : "service.toast.createFailed"));
+      }
+    };
     if (isEdit && service) {
       updateMutation.mutate(
         { id: service.id, data },
@@ -113,9 +139,7 @@ export function ServiceForm({ service }: ServiceFormProps) {
             toast.success(t("service.toast.updated"));
             navigate("/services");
           },
-          onError: () => {
-            toast.error(t("service.toast.updateFailed"));
-          },
+          onError,
         },
       );
     } else {
@@ -124,22 +148,21 @@ export function ServiceForm({ service }: ServiceFormProps) {
           toast.success(t("service.toast.created"));
           navigate("/services");
         },
-        onError: () => {
-          toast.error(t("service.toast.createFailed"));
-        },
+        onError,
       });
     }
   };
-
-  const errorMessage = activeMutation.error ? translateApiError(activeMutation.error, t) : null;
 
   const isPending = activeMutation.isPending;
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="max-w-lg space-y-6">
-      {errorMessage && (
-        <div className="rounded-lg border border-danger/30 bg-danger-subtle px-4 py-3 text-sm text-danger">
-          {errorMessage}
+      {errors.root?.server?.message && (
+        <div
+          role="alert"
+          className="rounded-lg border border-danger/30 bg-danger-subtle px-4 py-3 text-sm text-danger"
+        >
+          {errors.root.server.message}
         </div>
       )}
 
@@ -163,11 +186,19 @@ export function ServiceForm({ service }: ServiceFormProps) {
           />
         </Field>
 
-        <Field label={t("service.baseUrl")} htmlFor="base_url" error={errors.base_url?.message}>
+        <Field
+          label={t("service.baseUrl")}
+          htmlFor="base_url"
+          error={
+            errors.base_url && <span id="service-base-url-error">{errors.base_url.message}</span>
+          }
+        >
           <Input
             id="base_url"
             type="text"
             {...register("base_url")}
+            aria-invalid={!!errors.base_url}
+            aria-describedby={errors.base_url ? "service-base-url-error" : undefined}
             placeholder="e.g. http://localhost:3000"
           />
         </Field>

@@ -1,5 +1,6 @@
 import i18n from "../i18n";
 import { ApiClientError } from "./api-client";
+import { groupByField, type FieldMessage } from "./field-messages";
 
 type TranslateFn = (key: string, params?: Record<string, string | number>) => string;
 
@@ -35,18 +36,37 @@ export function translateApiError(
 }
 
 /**
- * Field-level messages from a validation error (422), keyed by field name so a
- * form can drop them straight into its per-field error state. The field name is
- * translated through `fields.<name>` when a label exists.
+ * Field-level messages from a validation error (422), grouped by field name.
+ *
+ * A field can carry several details at once: `credentials` reports one entry per
+ * empty value, so callers that render a single string must decide how to join
+ * them instead of silently keeping the last one.
  */
-export function apiFieldErrors(err: unknown, t: TranslateFn): Record<string, string> {
-  if (!(err instanceof ApiClientError)) return {};
-  const out: Record<string, string> = {};
+export function apiFieldErrorList(err: unknown, t: TranslateFn): Record<string, string[]> {
+  // Both branches return the same null-prototype dictionary, so a caller that
+  // probes a field name never reads through Object.prototype.
+  if (!(err instanceof ApiClientError)) return groupByField([]);
+  const entries: FieldMessage[] = [];
   for (const detail of err.details ?? []) {
     const label = i18n.has(`fields.${detail.field}`) ? t(`fields.${detail.field}`) : detail.field;
     const key = reasonKey(detail.reason);
-    out[detail.field] =
+    const message =
       key && i18n.has(key) ? t(key, { ...detail.params, field: label }) : t("errors.validation_failed");
+    entries.push({ field: detail.field, message });
+  }
+  return groupByField(entries);
+}
+
+/**
+ * Field-level messages from a validation error (422), keyed by field name so a
+ * form can drop them straight into its per-field error state. The field name is
+ * translated through `fields.<name>` when a label exists. Fields with several
+ * details are joined into one string.
+ */
+export function apiFieldErrors(err: unknown, t: TranslateFn): Record<string, string> {
+  const out = Object.create(null) as Record<string, string>;
+  for (const [field, messages] of Object.entries(apiFieldErrorList(err, t))) {
+    out[field] = messages.join(" ");
   }
   return out;
 }
