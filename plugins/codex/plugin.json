@@ -1,0 +1,30 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "talus",
+  "version": "0.1.0",
+  "description": "Manage servers, monitoring, SFTP files and registered services through a scoped Talus HTTPS connection.",
+  "homepage": "https://github.com/molicherry/Talus/tree/main/plugins/codex",
+  "repository": "https://github.com/molicherry/Talus",
+  "license": "MIT",
+  "keywords": ["talus", "monitoring", "servers", "sftp"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Talus",
+        "shortDescription": "Manage your Talus servers and services",
+        "longDescription": "Inspect server health, work with files, and call registered services using the bundled Talus skill and a locally configured API key.",
+        "developerName": "Talus",
+        "category": "Developer Tools",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://github.com/molicherry/Talus",
+        "brandColor": "#55BFF2",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/icon.svg",
+        "defaultPrompt": [
+          "List my Talus servers and summarize their status.",
+          "查看 Talus 中的服务器，列出离线或监控数据过期的节点。"
+        ]
+      }
+    }
+  }
+}

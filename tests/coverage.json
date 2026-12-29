@@ -326,6 +326,23 @@
         "profile": "local-dsh-install",
         "requires": []
       }
+    },
+    {
+      "run_id": "codex-plugin",
+      "suite": "integration",
+      "runner": "node-test",
+      "cwd": ".",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=./tests/lib/node-test-report.mjs",
+        "tests/talus-codex.test.mjs"
+      ],
+      "timeout_seconds": 120,
+      "environment": {
+        "profile": "local-codex-plugin",
+        "requires": []
+      }
     }
   ],
   "gates": {
@@ -6244,6 +6261,27 @@
           "automation_status": "implemented",
           "required": false,
           "verification": "Run node --test tests/talus-private-client.test.mjs with Node 24+ and openssl. Controlled HTTPS servers and an ephemeral test CA exercise TLS, redirects, request validation, capability-protected IPC, limits, cancellation, host configuration and atomic file outputs; no live Talus instance or real credential is used."
+        }
+      ]
+    },
+    {
+      "case_id": "TC-01-07",
+      "requirement_ids": [
+        "REQ-01"
+      ],
+      "spec_ref": "tests/coverage.json#/cases/83/scenario",
+      "scenario": "Load the complete Talus skill and local MCP tools in Codex, keep credentials in the host, allow only scoped HTTPS requests and clean up the private file transfer broker.",
+      "implementations": [
+        {
+          "implementation_id": "impl-01-15",
+          "run_id": "codex-plugin",
+          "implementation": {
+            "path": "tests/talus-codex.test.mjs",
+            "symbol": "Codex plugin is portable and keeps Talus credentials in the MCP host"
+          },
+          "automation_status": "implemented",
+          "required": false,
+          "verification": "Run node --test tests/talus-codex.test.mjs with Node 24+ and OpenSSL. Set TALUS_CODEX_CLI to the pinned CLI path as CI does for an additional isolated marketplace install, skill discovery and MCP call using a local HTTPS fixture."
         }
       ]
     }

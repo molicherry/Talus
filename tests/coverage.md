@@ -2,7 +2,7 @@
 
 > Generated from `tests/coverage.json` by `tests/render-coverage.mjs`. Do not edit by hand.
 
-Cases: 83 · Runs: 18 · Schema: 1
+Cases: 84 · Runs: 19 · Schema: 1
 
 ## Runs
 
@@ -26,6 +26,7 @@ Cases: 83 · Runs: 18 · Schema: 1
 | dsh-plugin | integration | node-test | `plugins/dsh` | `npm test` | 600s |
 | talus-private-client | integration | node-test | `.` | `node --test --test-reporter=./tests/lib/node-test-report.mjs tests/talus-private-client.test.mjs` | 120s |
 | dsh-install-smoke | integration | shell | `plugins/dsh` | `node scripts/install-smoke.mjs` | 600s |
+| codex-plugin | integration | node-test | `.` | `node --test --test-reporter=./tests/lib/node-test-report.mjs tests/talus-codex.test.mjs` | 120s |
 
 ## Gates (pre-registered required runs)
 
@@ -528,6 +529,7 @@ Cases: 83 · Runs: 18 · Schema: 1
 | TC-01-05 | REQ-01 | implemented | dsh-plugin | `plugins/dsh/tests/client.test.mjs:browser credential bridge uses DSH context injection and native argument signatures` | no | Use native destination-bound credentials for live Talus HTTPS requests without exposing the API key through shell variables or arguments; preserve legacy redaction, revision-safe cleanup and unload ownership. | Load the actual browser artifact with real Cordis dependency enforcement, invoke its injected credential bridge, and verify native argument counts and status-only reads. Assert the remote:credentials service declaration and ignore environment fallbacks after clearing a saved key. |
 | TC-01-05 | REQ-01 | implemented | dsh-plugin | `plugins/dsh/tests/client-conflict.test.mjs:credential changes are reported accurately after a conflicting URL save` | no | Use native destination-bound credentials for live Talus HTTPS requests without exposing the API key through shell variables or arguments; preserve legacy redaction, revision-safe cleanup and unload ownership. | Exercise the actual browser component and native credential bridge across URL revision conflicts, lost replies, clear operations, and unavailable credential status. |
 | TC-01-06 | REQ-01 | implemented | talus-private-client | `tests/talus-private-client.test.mjs:private Talus client keeps credentials in the HTTPS host and transfers files over private IPC` | no | Keep portable skill authentication in a private host broker, enforce verified HTTPS and destination/path/header restrictions, and perform bounded cancellable binary transfers without giving the API key to the shell client. | Run node --test tests/talus-private-client.test.mjs with Node 24+ and openssl. Controlled HTTPS servers and an ephemeral test CA exercise TLS, redirects, request validation, capability-protected IPC, limits, cancellation, host configuration and atomic file outputs; no live Talus instance or real credential is used. |
+| TC-01-07 | REQ-01 | implemented | codex-plugin | `tests/talus-codex.test.mjs:Codex plugin is portable and keeps Talus credentials in the MCP host` | no | Load the complete Talus skill and local MCP tools in Codex, keep credentials in the host, allow only scoped HTTPS requests and clean up the private file transfer broker. | Run node --test tests/talus-codex.test.mjs with Node 24+ and OpenSSL. Set TALUS_CODEX_CLI to the pinned CLI path as CI does for an additional isolated marketplace install, skill discovery and MCP call using a local HTTPS fixture. |
 
 ## Scan exemptions
 

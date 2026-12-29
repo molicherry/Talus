@@ -107,7 +107,7 @@ dsh plugin --profile web add ./plugins/dsh
 
 ## 维护和分发
 
-仓库的 `skills/talus/` 是维护源。同步脚本复制原文件，并为包内 skill 添加 dsh 配置
+仓库的 `skills/talus/` 是维护源。共用脚本同步技能、许可证和图标，并为包内 skill 添加 dsh 配置
 说明，通用 skill 源文件保持不变。在 Talus 源码仓库内进入本插件目录，更新随包副本并
 执行检查：
 

@@ -131,8 +131,8 @@ migration guidance above.
 
 ## Maintain and distribute
 
-The repository's `skills/talus/` is the maintained source. The sync script copies
-it and adds dsh configuration instructions to the bundled skill, keeping the
+The repository's `skills/talus/` is the maintained source. The shared script syncs
+the skill, license and icon, then adds dsh configuration instructions to the bundled skill, keeping the
 portable source unchanged. From this plugin directory inside a Talus checkout,
 refresh the bundled copy and check it:
 

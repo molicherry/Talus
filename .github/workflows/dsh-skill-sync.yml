@@ -1,8 +1,8 @@
-name: DSH skill sync
+name: Plugin skill sync
 
 # This independent, lightweight check intentionally has no path filters: the
 # main CI workflow ignores Markdown and LICENSE-only changes, but those files
-# can change the self-contained skill shipped in the DSH plugin.
+# can change the self-contained skill shipped in either plugin.
 on:
   pull_request:
     branches: [main]
@@ -29,3 +29,4 @@ jobs:
         with:
           node-version: 24.22.3
       - run: node plugins/dsh/scripts/sync-skills.mjs --check
+      - run: node plugins/codex/scripts/sync-skills.mjs --check

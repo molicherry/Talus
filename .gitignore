@@ -5,6 +5,12 @@
 .pi/
 .pi-meetings/
 .agents/
+# Only the repository's public Codex plugin catalog is tracked.
+!/.agents/
+/.agents/*
+!/.agents/plugins/
+/.agents/plugins/*
+!/.agents/plugins/marketplace.json
 .gitattributes
 
 

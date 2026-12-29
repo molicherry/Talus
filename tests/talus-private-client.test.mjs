@@ -276,6 +276,30 @@ test('private Talus client keeps credentials in the HTTPS host and transfers fil
     } finally { await closeServer(mock); }
   });
 
+  await t.test('configuration disables terminal echo before a key can be pasted at the prompt', async () => {
+    const path = join(scratch, 'prompt.json');
+    // Isolate the fake terminal so the test runner retains its own stdio.
+    const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      const { runBrokerCLI } = await import(process.argv[1]);
+      const { stdin, stderr } = process;
+      stdin.isTTY = stderr.isTTY = true;
+      stdin.isRaw = false;
+      stdin.setRawMode = raw => { stdin.isRaw = raw; };
+      stderr.write = text => {
+        if (text.includes('API key')) {
+          assert.ok(stdin.isRaw, 'the prompt appeared before echo was disabled');
+          stdin.emit('data', 'fixture-immediate-paste\\r');
+        }
+        return true;
+      };
+      await runBrokerCLI(['configure', '--url', 'https://talus.test', '--config', process.argv[2]]);
+      assert.equal(stdin.isRaw, false);
+    `, new URL('../skills/talus/scripts/broker.mjs', import.meta.url).href, path], { timeout: 10000 });
+    assert.ok(!stdout.includes('fixture-immediate-paste'));
+    assert.deepEqual(await readHostConfig(path), { url: 'https://talus.test', apiKey: 'fixture-immediate-paste' });
+  });
+
   await t.test('host configuration is private and cannot downgrade HTTPS', async () => {
     const path = join(scratch, 'host.json');
     await writeFile(path, JSON.stringify({ url: baseUrl, apiKey: secret }), { mode: 0o600 });

@@ -15,6 +15,9 @@ test('bundled skill replaces portable setup and fails closed on source drift', a
   const sourceDir = join(root, 'skills/talus');
   await mkdir(scriptDir, { recursive: true });
   await mkdir(sourceDir, { recursive: true });
+  await mkdir(join(root, 'frontend'));
+  await writeFile(join(root, 'frontend/favicon.svg'), '<svg/>');
+  await cp(join(scripts, '../../sync-skills.mjs'), join(root, 'plugins/sync-skills.mjs'));
   await cp(join(scripts, 'sync-skills.mjs'), join(scriptDir, 'sync-skills.mjs'));
   await writeFile(join(scriptDir, 'skill-configuration.md'), 'DSH manages the broker.\n');
   await writeFile(join(root, 'LICENSE'), 'fixture license\n');

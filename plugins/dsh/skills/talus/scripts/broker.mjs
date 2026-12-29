@@ -231,7 +231,6 @@ export async function readHostConfig(path) {
 
 async function hiddenInput() {
   if (!process.stdin.isTTY || !process.stderr.isTTY) throw new Error('Run configuration interactively in a trusted host terminal.');
-  process.stderr.write('Talus API key (hidden): ');
   const raw = process.stdin.isRaw;
   process.stdin.setRawMode(true);
   process.stdin.setEncoding('utf8');
@@ -252,6 +251,8 @@ async function hiddenInput() {
       }
     }
     process.stdin.on('data', data);
+    // Disable terminal echo before displaying the prompt, even for immediate paste.
+    process.stderr.write('Talus API key (hidden): ');
   });
 }
 

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
     # Documentation does not require the full build. The independent
-    # dsh-skill-sync workflow checks the bundled skill even on docs-only PRs.
+    # dsh-skill-sync workflow checks the bundled skills even on docs-only PRs.
     # Path filters are not evaluated for tag pushes, so releases run in full.
     #
     # `main` has no required status checks today. If it ever gains any, a
@@ -172,7 +172,7 @@ jobs:
         working-directory: frontend
 
   dsh-plugin:
-    name: DSH plugin
+    name: DSH and Codex plugins
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -190,6 +190,12 @@ jobs:
         run: npm test
       - name: Private HTTPS broker and file transfers
         run: node --test --test-reporter=./tests/lib/node-test-report.mjs tests/talus-private-client.test.mjs
+
+      - name: Install the official Codex test host
+        run: npm install --prefix "$RUNNER_TEMP/codex-cli" --ignore-scripts --no-save @openai/codex@0.180.0
+
+      - name: Local Codex marketplace, skill and authenticated MCP tools
+        run: TALUS_CODEX_CLI="$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" node --test --test-reporter=./tests/lib/node-test-report.mjs tests/talus-codex.test.mjs
 
       - name: Install the official DSH test host
         run: npm install --prefix "$RUNNER_TEMP/dsh-cli" --ignore-scripts --no-save @deepseek-ai/dsh@0.4.0-rc.2 pnpm@10.34.9

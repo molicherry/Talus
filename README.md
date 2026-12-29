@@ -331,7 +331,7 @@ credentials, and a usage guide in **Services**.
 
 Expose Talus at an HTTPS URL reachable from the broker host, with a certificate
 trusted by that host. Existing HTTP deployments need TLS, for example at a
-reverse proxy, before using this skill or the dsh plugin. The broker does not
+reverse proxy, before using this skill or either plugin. The broker does not
 follow redirects or disable certificate verification. The AI runtime must be
 able to reach the local broker socket; a remote/cloud worker needs a broker
 in its execution environment, not a socket on your computer.
@@ -357,8 +357,8 @@ No server restriction means access to all servers. Some operations, including
 credential/service creation and host-key confirmation, still require the Web UI;
 see the [skill's permission rules](skills/talus/SKILL.md#authentication-and-permissions).
 
-Give this API key only to the host broker configuration or the dsh plugin
-credential form. It is separate from the administrator password, SSH
+Give this API key only to the host broker configuration, the Codex
+plugin’s hidden prompt or the dsh credential form. It is separate from the administrator password, SSH
 credentials, and the Hub's `JWT_SECRET`. Do not paste it into an AI conversation.
 
 Administrators can edit an existing key in **API Keys → Edit permissions**. The original key stays valid; scopes and server access are updated in place. Key management (including list, create, delete and reveal) now requires an administrator JWT. API keys cannot modify themselves.
@@ -390,6 +390,23 @@ Keep all supporting scripts and references. The installed skill needs Node.js
 24 or later, but not the rest of the application repository. Reload the skill
 or start a new session after installation. Keep host credentials outside this
 directory when replacing it for an update.
+
+#### Codex
+
+The [local Codex plugin](plugins/codex/README.md) includes the complete skill
+and a stdio MCP server. With Node.js 24+ and a Codex CLI supporting local
+marketplaces, run from the repository root in a trusted terminal. Replace
+the example with your Talus HTTPS base URL.
+
+```bash
+codex plugin marketplace add .
+codex plugin add talus@talus-plugins
+node ./plugins/codex/server.mjs configure https://talus.example.com
+```
+
+Enter the key at the hidden prompt, then open a new Codex session. Use
+`talus:talus` with `talus_request` for API calls and `talus_transfer_setup`
+for binary transfers. You can skip the standalone broker setup in step 4.
 
 #### DeepSeek Harness (dsh)
 
@@ -459,7 +476,7 @@ credentials, the user reruns the trusted-terminal `configure` command; subsequen
 requests read the updated file. If the broker restarts, use its new descriptor.
 
 `TALUS_URL` and `TALUS_API_KEY` remain conventions used by older external clients;
-this skill and the dsh plugin no longer read or export them. Talus's backend
+the skill and both plugins ignore them. Talus's backend
 still uses its existing API-key authentication, without a new signing protocol.
 The Hub deployment `.env` and node-facing `AGENT_HUB_URL` do not configure the
 broker. Owner-only files are not encryption or a strong same-user boundary:
@@ -480,7 +497,7 @@ node "$TALUS_REQUEST" --broker "$TALUS_BROKER" \
 
 The server listing needs `servers:read` and returns `{"data":[...]}`;
 `{"data":[]}` is valid. For a service-only key, use `/api/v1/services` with
-`services:read`. In dsh, ask the model to make the same requests with
+`services:read`. In Codex or dsh, ask the model to make the same requests with
 `talus_request`; no key or manual broker paths are needed in the prompt.
 
 Confirm the AI session has loaded `talus`, then ask:
@@ -497,6 +514,7 @@ not verify a working connection.
 | --- | --- |
 | Skill, helper, or reference missing | Install the complete `talus/` directory and load it in the current session. |
 | Broker unavailable | Have the host owner start it and supply the current descriptor path; do not inspect private credentials. |
+| Missing Codex tools or credentials | Check the [plugin installation and private setup](plugins/codex/README.md#install), then open a new session. |
 | Missing dsh credential | Fill it in **Plugins → Talus**; do not paste it into chat. |
 | dsh page cannot save credentials | Open the dsh page over HTTPS or localhost; an HTTP page on a non-loopback host is not a secure browser context. |
 | HTTP URL or TLS certificate rejected | Deploy HTTPS and correct the certificate or host trust store; never disable validation. |

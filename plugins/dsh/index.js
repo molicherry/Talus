@@ -4,7 +4,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
 import { credentialReference } from './credentials.mjs';
 import { createBroker } from './skills/talus/scripts/broker.mjs';
-import { request, validateBaseUrl } from './skills/talus/scripts/private-client.mjs';
+import { requestText, validateBaseUrl } from './skills/talus/scripts/private-client.mjs';
 
 export { credentialReference } from './credentials.mjs';
 export const name = 'talus';
@@ -126,16 +126,11 @@ export async function apply(ctx, config) {
       const deadline = AbortSignal.timeout(timeoutMs);
       const signal = AbortSignal.any([lifetime.signal, deadline, ...(exec.signal ? [exec.signal] : [])]);
       const connection = await resolveConfig({ signal });
-      const response = await request({
+      return requestText({
         baseUrl: connection.url, apiKey: connection.apiKey,
         path: args.path, method: args.method, headers: args.headers, json: args.json,
-        timeoutMs, maxBodyBytes: 1024 * 1024, signal,
+        timeoutMs, signal,
       });
-      const type = response.headers.get('content-type') ?? '';
-      if (type && !/^(?:text\/|application\/(?:[\w.-]+\+)?json(?:\s*;|$))/i.test(type)) {
-        throw new Error('Use the bundled Talus request helper with --output for binary responses.');
-      }
-      return { status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() };
     },
   }));
 

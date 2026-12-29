@@ -223,3 +223,13 @@ export async function request({ baseUrl, apiKey, method = 'GET', path, headers =
     fail('REQUEST_FAILED', 'The Talus request failed; verify connectivity and TLS trust.');
   } finally { clearTimeout(timer); }
 }
+
+/** Shared host-tool response for DSH and Codex. Files stay on the local broker path. */
+export async function requestText(options) {
+  const response = await request({ ...options, maxBodyBytes: 1024 * 1024 });
+  const type = response.headers.get('content-type') ?? '';
+  if (type && !/^(?:text\/|application\/(?:[\w.-]+\+)?json(?:\s*;|$))/i.test(type)) {
+    throw new TalusRequestError('BINARY_RESPONSE', 'Use the bundled Talus request helper with --output for binary responses.');
+  }
+  return { status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() };
+}
