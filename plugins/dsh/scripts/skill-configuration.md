@@ -27,7 +27,8 @@ Use the bundled helper for **all binary uploads and downloads**, with
 `--data-file` and `--output` respectively. Also use it for larger JSON/text
 requests or responses, with `--json-file` or `--output`. The host tool does not
 accept local file paths. Both routes use the same host broker credentials.
-Each DSH shell call receives only
+The broker socket and helper are local to the DSH host. Use a shell on that
+same machine for transfers. Each DSH shell call receives only
 connection/helper paths as `DSH_TALUS_BROKER` and `DSH_TALUS_HELPER`.
 Map them in **that same shell call** before running examples below:
 

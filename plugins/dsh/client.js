@@ -1,4 +1,4 @@
-// Browser entry in the ModuleLoader format supported by DSH 0.2.2.
+// Browser entry in DSH ModuleLoader format.
 window.__ModuleLoader__.load({
   id: 'dsh-plugin-talus',
   factory(require) {
@@ -263,11 +263,11 @@ window.__ModuleLoader__.load({
 
     return {
       name: 'talus-ui',
-      inject: ['slots', 'configForms', 'locale', 'remote', 'remote.credentials'],
+      inject: ['slots', 'configForms', 'locale', 'remote', 'remote:credentials'],
       apply(ctx) {
         const lifetime = new AbortController();
         ctx.effect(() => () => lifetime.abort());
-        // DSH 0.2.2's credential methods return Replies and do not accept a
+        // DSH's credential methods return Replies and do not accept a
         // caller signal. Cancel local follow-up work and discard stale Replies.
         async function invoke(method, args, signal) {
           aborted(lifetime.signal); aborted(signal);
@@ -281,7 +281,9 @@ window.__ModuleLoader__.load({
             const views = await invoke('describe', [[ref]], signal);
             const view = views?.[ref];
             if (typeof view?.configured !== 'boolean' || typeof view?.writable !== 'boolean') throw new Error('Invalid credential status');
-            return { configured: view.configured, writable: view.writable };
+            // Do not offer to retain an environment fallback after a clear.
+            const ambient = ['env', 'project-env', 'user-env'].includes(view.source);
+            return { configured: view.configured && !ambient, writable: view.writable };
           },
           set: (ref, key, signal) => invoke('set', [ref, key], signal),
           unset: (ref, signal) => invoke('unset', [ref], signal),

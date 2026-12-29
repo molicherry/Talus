@@ -394,7 +394,7 @@ directory when replacing it for an update.
 #### DeepSeek Harness (dsh)
 
 The [Talus plugin for DeepSeek Harness](plugins/dsh/README.md) includes its own
-host broker. With Node.js 24.9.0+ and DSH 0.2.2-rc.1, run from the repository root:
+host broker. With Node.js `^24.22.3 || >=26.13.1` and DSH 0.4.0-rc.2, run from the repository root:
 
 ```bash
 npm ci --ignore-scripts --prefix ./plugins/dsh
@@ -409,7 +409,7 @@ save the HTTPS URL and API key. The key is held by dsh's credentials service;
 the model uses `talus_request`, while binary transfers use the bundled helper.
 Saved settings apply to later requests without reinstalling or restarting.
 No manual broker startup is required for dsh. Its plugin API is in preview;
-the package declares compatibility with `~0.2.2-rc.1`.
+the package declares compatibility with `~0.4.0-rc.2`.
 
 ### 4. Configure the host broker for other AI tools
 

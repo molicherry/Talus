@@ -2,15 +2,15 @@
 
 [English](README.md) | 简体中文
 
-`dsh-plugin-talus` 0.1.0 为 DeepSeek Harness（dsh）打包了完整的
+`dsh-plugin-talus` 0.2.0 为 DeepSeek Harness（dsh）打包了完整的
 [Talus skill](skills/talus/SKILL.md)，并提供宿主请求工具和凭据代理，支持服务器管理、
 SSH 命令、监控、SFTP 和服务代理调用。完整 skill、助手脚本及参考文档均随包提供，
 安装后不依赖 Talus 源码仓库的其余文件。
 
 ## 环境要求
 
-- Node.js 24.9.0 或更高版本，以及 DSH 0.2.2-rc.1。包内 `engines.dsh` 范围为
-  `~0.2.2-rc.1`；dsh 插件 API 仍处于预览阶段。
+- Node.js `^24.22.3 || >=26.13.1`，以及 DSH 0.4.0-rc.2。包内 `engines.dsh` 范围为
+  `~0.4.0-rc.2`；dsh 插件 API 仍处于预览阶段。
 - 从 dsh 宿主可通过 HTTPS 访问的 Talus 实例，证书需被宿主信任；不支持 HTTP 地址
   或跳过证书校验。
 - 具备任务所需作用域的 Talus API 密钥，详见随包提供的
@@ -34,7 +34,9 @@ dsh plugin --profile web add ./plugins/dsh
 警告。请确认目标 profile 中的 Talus 组件处于运行状态；警告本身不能证明加载成功。
 如手动编辑 profile patch，请保留插件自带的 `talus` 条目 id，设置页面依赖此 id。
 
-无界面运行使用 `--profile headless`。Desktop 需要先启动一次以初始化 profile，
+DSH 0.4 默认在 `headless` profile 中禁用凭据服务。要在该模式使用 Talus，必须先启用凭据
+提供器并配置实例地址。建议使用 Web profile 进行交互式配置。
+Desktop 需要先启动一次以初始化 profile，
 完全退出后用 `--profile desktop` 安装，再重新启动。安装到 `web` 不会同时安装到
 其他 profile。
 
@@ -57,6 +59,7 @@ dsh plugin --profile web add ./plugins/dsh
 宿主取得已保存密钥，只向已配置的 HTTPS 目标添加原有 `X-API-Key` 头。
 TLS 保护传输中的认证头；代理不跟随重定向。不引入签名协议，也不修改 Talus 后端认证。
 
+传输时请选择 dsh 宿主上的 shell，其他执行主机无法使用本地代理和助手。
 所有二进制上传、下载分别使用随包 Node 助手的 `--data-file`、`--output`；宿主工具
 不接收本地文件路径。助手通过本地 Unix-domain socket 或 Windows named pipe 连接
 代理，也用于较大的 JSON/文本请求或响应。Windows 命名管道和描述文件依赖继承的
@@ -67,8 +70,9 @@ shell 工具只获得
 
 ## 凭据存储和迁移
 
-密钥通过 dsh credentials 服务保存。旧安装升级后，请在插件表单重新输入一次 API 密钥；
-旧配置中的密钥及密钥环境变量均不会被使用。保存时将输入的密钥写入 credentials 服务，
+密钥由 dsh credentials 服务按实例地址保存。升级后，同一凭据库里已按地址保存的密钥可以继续使用。
+若旧安装曾将密钥写入插件设置，请在表单重新输入一次。插件忽略旧字段及默认凭据提供器的进程环境和
+`.env` 回退值，清除已保存密钥后也不会启用这些回退。保存时将输入的密钥写入 credentials 服务，
 并清除旧配置字段。默认 `credentials-local` 使用本地文件（Unix 权限 `0600`；Windows
 访问权限取决于文件 ACL），不是操作系统加密钥匙串，也不能强隔离同一用户下的进程。本插件避免将密钥
 主动下发给模型、shell 环境或命令行参数。如果模型能任意读取该用户的凭据目录，
@@ -94,13 +98,12 @@ shell 工具只获得
 
 ```bash
 dsh plugin --profile web remove dsh-plugin-talus
+npm ci --ignore-scripts --prefix ./plugins/dsh
 dsh plugin --profile web add ./plugins/dsh
 ```
 
 以上路径以 Talus 仓库根目录为工作目录；独立副本请使用绝对路径。将命令中的 `web`
-统一替换为实际 profile。卸载时只执行 `remove` 命令。重新安装后检查插件设置，
-必要时重新填写。旧安装需要此更新才能获得宿主代理，并需在表单重新输入一次密钥；
-之后修改配置只需保存。
+统一替换为实际 profile。卸载时只执行 `remove` 命令。重新安装后检查插件设置，按上面的迁移说明确认密钥。
 
 ## 维护和分发
 
@@ -116,11 +119,11 @@ npm test
 npm pack
 ```
 
-`npm test` 检查插件，不代表已经验证你的 Talus 部署。`npm pack` 生成 `dsh-plugin-talus-0.1.0.tgz`；此包尚未发布到 npm。
+`npm test` 检查插件，不代表已经验证你的 Talus 部署。`npm pack` 生成 `dsh-plugin-talus-0.2.0.tgz`；此包尚未发布到 npm。
 可以直接安装压缩包（将示例路径替换为实际绝对路径）：
 
 ```bash
-dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.1.0.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.2.0.tgz
 ```
 
 直接安装压缩包会安装运行时依赖。也可以解压后，先在 `package/` 目录执行

@@ -232,7 +232,7 @@ talus/
 #### DeepSeek Harness（dsh）
 
 [Talus 的 DeepSeek Harness 插件](../plugins/dsh/README.zh-CN.md)内置宿主代理。
-使用 Node.js 24.9.0+ 和 DSH 0.2.2-rc.1，在仓库根目录运行：
+使用 Node.js `^24.22.3 || >=26.13.1` 和 DSH 0.4.0-rc.2，在仓库根目录运行：
 
 ```bash
 npm ci --ignore-scripts --prefix ./plugins/dsh
@@ -244,7 +244,7 @@ dsh plugin --profile web add ./plugins/dsh
 通过 HTTPS 或 localhost 打开 dsh 页面，在 **插件页 → Talus** 填写 HTTPS 地址和 API 密钥并保存。
 密钥由 dsh credentials 服务持有；模型使用 `talus_request`，二进制传输使用随包助手。
 保存后即对后续请求生效，无需重新安装或重启。dsh 用户无需手动启动代理。
-DSH 插件 API 仍为预览版本；本插件声明的兼容范围为 `~0.2.2-rc.1`。
+DSH 插件 API 仍为预览版本；本插件声明的兼容范围为 `~0.4.0-rc.2`。
 
 ### 4. 为其他 AI 工具配置宿主代理
 

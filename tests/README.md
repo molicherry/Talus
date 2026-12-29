@@ -90,7 +90,7 @@ written back into `automation_status`.
 The optional DeepSeek Harness plugin is indexed as the `dsh-plugin` integration
 run and is independent of the main application's M1–M5 gates. Install its pinned
 dependencies with `npm ci --ignore-scripts` in `plugins/dsh`, then run `npm test` there; Node.js
-24.9+, npm, and `tar` are required. This packs the plugin and loads the extracted
+24.22.3 (or 26.13.1+), npm, and `tar` are required. This packs the plugin and loads the extracted
 archive through the real Cordis and DSH skill services without a model request
 or a live Talus instance. The separate **DSH plugin** CI job also runs these
 checks, including native credential updates, legacy-secret cleanup and requests

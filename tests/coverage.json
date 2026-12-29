@@ -6135,7 +6135,7 @@
           },
           "automation_status": "implemented",
           "required": false,
-          "verification": "Run npm ci --ignore-scripts and npm test in plugins/dsh with Node 24.9+ and tar. The isolated npm archive is loaded with the real DSH skill registry and filesystem provider; no live Talus instance or model API is used."
+          "verification": "Run npm ci --ignore-scripts and npm test in plugins/dsh with Node 24.22.3 (or 26.13.1+) and tar. The isolated npm archive is loaded with the real DSH skill registry and filesystem provider; no live Talus instance or model API is used."
         },
         {
           "implementation_id": "impl-01-11",
@@ -6146,7 +6146,7 @@
           },
           "automation_status": "implemented",
           "required": false,
-          "verification": "With Node.js 24.9+, the pinned official DSH CLI and pnpm on PATH, install the packed bundle and local directory into separate clean profiles, start the real DSH host, and verify the plugin activates without missing dependencies."
+          "verification": "With Node.js 24.22.3 (or 26.13.1+), the pinned official DSH CLI and pnpm on PATH, install the packed bundle and local directory into separate clean profiles, start the real DSH host, and verify the plugin activates without missing dependencies."
         },
         {
           "implementation_id": "impl-01-13",
@@ -6211,7 +6211,7 @@
           },
           "automation_status": "implemented",
           "required": false,
-          "verification": "Load the actual browser artifact with real Cordis dependency enforcement, invoke its injected credential bridge, and verify native argument counts and status-only reads. This catches a missing root remote service declaration before browser installation."
+          "verification": "Load the actual browser artifact with real Cordis dependency enforcement, invoke its injected credential bridge, and verify native argument counts and status-only reads. Assert the remote:credentials service declaration and ignore environment fallbacks after clearing a saved key."
         },
         {
           "implementation_id": "impl-01-12",

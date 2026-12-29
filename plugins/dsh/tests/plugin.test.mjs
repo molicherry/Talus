@@ -11,11 +11,14 @@ import test from 'node:test';
 import { Context, Service } from '@deepseek-ai/cordis';
 import Loader from '@deepseek-ai/cordis-plugin-loader';
 import { CredentialProvider, credentialRef } from '@deepseek-ai/dsh-credentials';
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted';
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
 import Settings, { redactSecrets } from '@deepseek-ai/dsh-settings';
 import Skills from '@deepseek-ai/dsh-skill';
 import * as filesystem from '@deepseek-ai/dsh-skill-filesystem';
 import * as shellEnv from '@deepseek-ai/dsh-shell-env';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import Tools from '@deepseek-ai/dsh-tools';
 import { parse } from 'yaml';
 
@@ -27,15 +30,16 @@ const reference = url => credentialRef('TALUS_' + createHash('sha256')
 // Exercise the native service contract without writing a user credential file.
 class TestCredentials extends CredentialProvider {
   values = new Map();
+  source = 'test-store';
   beforeResolve;
   resolve(ref) {
     const value = this.values.get(ref);
-    const hit = value ? { value, source: 'test-store' } : undefined;
+    const hit = value ? { value, source: this.source } : undefined;
     return this.beforeResolve ? Promise.resolve(this.beforeResolve(ref)).then(() => hit) : hit;
   }
   describe(ref) {
     return { configured: this.values.has(ref), writable: true,
-      ...(this.values.has(ref) ? { source: 'test-store' } : {}) };
+      ...(this.values.has(ref) ? { source: this.source } : {}) };
   }
   set(ref, value) {
     assert.ok(value);
@@ -107,13 +111,16 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
   await mkdir(customRoot);
   await writeFile(join(customRoot, 'existing.md'),
     '---\nname: existing\ndescription: Existing user skill.\n---\nKeep this skill.\n');
-  ctx.provide('profileContext', { home: scratch, name: 'test', dir: scratch });
+  ctx.provide('profileContext', { home: scratch, name: 'test', dir: scratch, installAnchor: join(scratch, 'package.json') });
   await ctx.plugin(Loader).await();
   await ctx.plugin(TestCredentials).await();
   await ctx.plugin(TestConfigEditor).await();
   await ctx.plugin(Settings).await();
+  await ctx.plugin(PersistedSessionDataService).await();
+  await ctx.plugin(SessionProjectionRegistry).await();
   await ctx.plugin(SystemPrompt).await();
   await ctx.plugin(Tools).await();
+  await ctx.plugin(nativeRegistry).await();
   await ctx.plugin(Skills).await();
   await ctx.plugin(shellEnv).await();
   await ctx.plugin(filesystem, {
@@ -142,6 +149,8 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
     }
     assert.throws(() => entry.fiber.resolveConfig({ url: 'https://talus.example.test', apiKey: 'invalid\nkey' }));
     assert.equal(manifest.exports['./client'], './client.js');
+    assert.equal(tool().host, 'independent');
+    assert.ok(packed.files.some(file => './' + file.path === manifest.icon));
     assert.ok(packed.files.some(file => file.path === 'client.js'));
   });
 
@@ -240,6 +249,15 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
     assert.deepEqual(requests.at(-1), { path: '/second/api/v1/servers', key: 'second-native-private-key' });
     await ctx.credentials.unset(reference(second));
     await assert.rejects(execute({ path: '/api/v1/servers' }), /key|credential|configur/i);
+    const beforeFallback = requests.length;
+    for (const source of ['env', 'project-env', 'user-env']) {
+      ctx.credentials.source = source;
+      await ctx.credentials.set(reference(second), 'ambient-fixture-key');
+      await assert.rejects(execute({ path: '/api/v1/servers' }), /key|credential|configur/i);
+    }
+    assert.equal(requests.length, beforeFallback, 'clearing a key must not silently activate a DSH environment fallback');
+    ctx.credentials.source = 'test-store';
+    await ctx.credentials.unset(reference(second));
     await update({ url: first });
     const prior = requests.length;
     await assert.rejects(execute({ path: 'https://example.test/api/v1/servers' }), /path|relative/i);

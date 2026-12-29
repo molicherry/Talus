@@ -10,6 +10,10 @@ export { credentialReference } from './credentials.mjs';
 export const name = 'talus';
 export const inject = ['skills', 'shellEnv', 'credentials', 'settings', 'tools'];
 
+// credentials-local also resolves process and dotenv entries after a key is
+// cleared. Those are not keys saved for this plugin. Match the browser view.
+const fromEnvironment = source => ['env', 'project-env', 'user-env'].includes(source);
+
 export const Config = z.object({
   // Legacy HTTP destinations remain editable; the UI and requests require HTTPS.
   url: z.string().pattern(/^(?!.*\/api\/v1\/*$)(?:https?:\/\/[^\s/?#@]+(?:\/[^\s?#]*)?)?$/i).default('')
@@ -73,8 +77,7 @@ export async function apply(ctx, config) {
         : 'The Talus credential store could not be read. Check the host credential configuration.');
     }
     signal.throwIfAborted();
-    if (!hit?.value) throw new Error('Enter the API key for this Talus address in Plugins → Talus. Legacy configuration and environment keys are no longer used.');
-    signal.throwIfAborted();
+    if (!hit?.value || fromEnvironment(hit.source)) throw new Error('Enter the API key for this Talus address in Plugins → Talus. Legacy configuration and environment keys are no longer used.');
     return { url, apiKey: hit.value };
   }
 
@@ -94,6 +97,8 @@ export async function apply(ctx, config) {
 
   ctx.tools.register(defineTool({
     name: 'talus_request',
+    // The configured HTTPS destination is independent of DSH's selected shell host.
+    host: 'independent',
     description: 'Call the configured Talus management API over HTTPS using host-held credentials. Use relative /api/v1 paths. Returns bounded JSON/text; use the bundled broker helper in the shell for binary files or responses over 1 MiB. Talus permissions and operation confirmation requirements still apply.',
     parameters: {
       path: { type: 'string', required: true, description: 'Relative /api/v1/... path, optionally including a query string.' },
@@ -147,7 +152,8 @@ export async function apply(ctx, config) {
     try {
       const rawUrl = config.url.get().trim();
       if (!rawUrl || !config.apiKey?.get()) return;
-      if ((await ctx.credentials.describe(credentialReference(rawUrl))).configured) await clearLegacy(rawUrl);
+      const view = await ctx.credentials.describe(credentialReference(rawUrl));
+      if (view.configured && !fromEnvironment(view.source)) await clearLegacy(rawUrl);
     } catch { /* Invalid legacy URLs remain editable; no request is made. */ }
   };
   ctx.on('internal/status', fiber => { if (fiber === ctx.fiber && fiber.state === 2) void cleanIfConfigured(); });

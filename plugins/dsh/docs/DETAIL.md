@@ -6,8 +6,9 @@ shell. Leave the key blank to keep it for the same URL; use the clear control an
 save to remove it. Changing the URL requires a key for the new target. The host
 adds `X-API-Key` inside TLS and does not follow redirects.
 
-After upgrading an older installation, enter the key once here. Legacy settings
-and API-key environment variables are ignored; saving clears the old key field.
+If a previous version stored the key in settings, enter it here once. Saving
+clears that field. A key saved for this address in the credential store remains
+usable after upgrading. Environment fallbacks are ignored.
 
 Use the `talus` skill and `talus_request` for server management, SSH commands,
 monitoring, files, and service relay. Existing Talus scopes still apply. The plugin
