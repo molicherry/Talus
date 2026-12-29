@@ -323,10 +323,13 @@ try {
     await until(async () => (await latest())?.cols > 0, "initial resize");
     const initial = await latest();
     const original = await page.locator(".xterm").elementHandle();
-    await page.getByRole("button", { name: "Collapse sidebar" }).click();
-    await until(async () => (await latest()).cols > initial.cols, "more terminal columns");
-    await page.getByRole("button", { name: "Expand sidebar" }).click();
-    await until(async () => (await latest()).cols === initial.cols, "original terminal columns");
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      await page.emulateMedia({ reducedMotion });
+      await page.getByRole("button", { name: "Collapse sidebar" }).click();
+      await until(async () => (await latest()).cols > initial.cols, "more terminal columns");
+      await page.getByRole("button", { name: "Expand sidebar" }).click();
+      await until(async () => (await latest()).cols === initial.cols, "original terminal columns");
+    }
     assert.ok(await original.evaluate(node => node === document.querySelector(".xterm")));
     assert.equal(await socketCount(page), 1);
     assert.ok((await terminalText(page)).includes("layout output retained"));
@@ -335,6 +338,34 @@ try {
     await page.keyboard.press("Control+k");
     await until(async () => (await clientInputs(page)).includes("\u000b"), "Ctrl+K reaches the remote shell");
     assert.equal(await page.getByRole("dialog", { name: "Go to page" }).count(), 0);
+  });
+
+  await test("browser font preferences keep sidebar controls and terminal geometry aligned", async ({ context, page, goto }) => {
+    // Changing the document's font-size would not change the initial font size
+    // that media queries use. Exercise real browser settings on both sides of lg.
+    const client = await context.newCDPSession(page);
+    for (const [standard, width, desktop] of [[20, 1100, false], [13, 950, true], [20, 720, false], [13, 560, false]]) {
+      await client.send("Page.setFontSizes", { fontSizes: { standard } });
+      await page.setViewportSize({ width, height: 900 });
+      await goto("/servers/1/terminal");
+      await surface(page).waitFor();
+      const message = `${standard}px browser font at ${width}px`;
+      assert.equal(await page.locator("#desktop-navigation").count(), Number(desktop), message);
+      const toggle = page.getByRole("button", { name: desktop ? "Collapse sidebar" : "Open navigation" });
+      assert.ok(await toggle.isVisible(), message);
+      await until(() => page.evaluate(() => {
+        const main = document.getElementById("main-content");
+        const bottom = document.querySelector(".ssh-terminal-page").getBoundingClientRect().bottom;
+        return Math.abs(bottom + parseFloat(getComputedStyle(main).paddingBottom) - innerHeight) <= 1;
+      }), `terminal fits the viewport with ${message}`);
+      await toggle.click();
+      if (desktop) {
+        await page.getByRole("button", { name: "Expand sidebar" }).waitFor();
+      } else {
+        await page.locator("#mobile-navigation[open]").waitFor();
+        await page.keyboard.press("Escape");
+      }
+    }
   });
 
   await test("theme changes repaint the live terminal without replacing its socket or output", async ({ page, goto }) => {

@@ -1608,6 +1608,7 @@ try {
   });
 
   await test("dashboard filters status and host locally, retains filters on refresh and keeps shortcuts clickable", async ({ page, state, goto }) => {
+    await page.clock.install();
     state.servers[1].status = "offline";
     state.servers.push({ ...serverFixture(3), status: "checking", name: "Gamma" },
       { ...serverFixture(4), status: undefined, name: "Delta" });
@@ -1620,9 +1621,14 @@ try {
     const cards = page.getByRole("article");
     const search = page.getByRole("searchbox", { name: "Search name or host" });
     await filters.waitFor();
+    // Let lazy routes finish loading before pausing the clock. Filtering should
+    // never issue requests, even if the test takes longer than the poll interval.
+    await page.clock.pauseAt(new Date(Date.now() + 1_000));
     assert.equal(await cards.count(), 4);
     await page.getByRole("link", { name: "Configure monitoring" }).click({ trial: true });
     await cards.first().getByRole("link", { name: "Terminal" }).click({ trial: true });
+    const requests = () => state.counts.get("GET /api/v1/servers");
+    const before = requests();
     await filters.getByRole("button", { name: /Other\s*2/ }).click();
     assert.deepEqual(await cards.locator("h3").allTextContents(), ["Gamma", "Delta"]);
     await filters.getByRole("button", { name: /Offline\s*1/ }).click();
@@ -1634,10 +1640,17 @@ try {
     await page.getByRole("button", { name: "Clear search" }).click();
     assert.equal(await cards.count(), 1);
     assert.ok(await search.evaluate(el => el === document.activeElement));
-    assert.equal(state.counts.get("GET /api/v1/servers"), 1, "filters require no additional request");
+    assert.equal(requests(), before, "filters require no additional request");
+    state.servers[1].name = "Beta after poll";
+    await page.clock.runFor(5_000);
+    await cards.getByRole("link", { name: "Beta after poll" }).waitFor();
+    assert.equal(await cards.count(), 1);
+    assert.equal(requests(), before + 1, "one scheduled refresh");
     state.servers[1].status = "online";
     await page.getByRole("button", { name: "Refresh dashboard" }).click();
     await page.getByText("No matching servers").waitFor();
+    assert.equal(requests(), before + 2, "one manual refresh");
+    await page.clock.resume();
     assert.equal(await filters.getByRole("button", { name: /Offline\s*0/, pressed: true }).count(), 1);
     await page.getByRole("button", { name: "Reset filters" }).click();
     assert.equal(await cards.count(), 4);

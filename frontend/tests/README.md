@@ -55,7 +55,9 @@ It also checks desktop sidebar persistence across reloads and breakpoints,
 keyboard and permission handling in the page switcher, motion preferences,
 scroll and draft preservation, filtering on refreshed dashboard data and
 long inventory rows at 320px. The terminal suite verifies that sidebar changes
-resize the PTY without reopening the socket or intercepting Ctrl+K.
+resize the PTY without reopening the socket or intercepting Ctrl+K. It also
+checks that custom browser font sizes keep the navigation buttons, drawer
+and terminal height aligned with the page layout.
 Run it after building without a production `VITE_API_BASE_URL` override.
 
 Optional environment variables:

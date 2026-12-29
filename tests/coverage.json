@@ -6347,6 +6347,17 @@
           "automation_status": "implemented",
           "required": true,
           "verification": "Use the real terminal renderer with a controlled socket to check resize dimensions, output preservation and Ctrl+K delivery."
+        },
+        {
+          "implementation_id": "impl-09-13-font",
+          "run_id": "ui-charts",
+          "implementation": {
+            "path": "frontend/tests/terminal.browser.mjs",
+            "symbol": "browser font preferences keep sidebar controls and terminal geometry aligned"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Change Chromium's default font size and viewport to verify the active navigation button, drawer, rail and terminal height at both layout breakpoints."
         }
       ]
     },
@@ -6367,7 +6378,7 @@
           },
           "automation_status": "implemented",
           "required": true,
-          "verification": "Combine text and status filters, change the response and refresh, then clear filters without sending writes."
+          "verification": "Verify filtering needs no requests. Check scheduled and manual refreshes against changed data, then clear filters without sending writes."
         },
         {
           "implementation_id": "impl-09-14-summary",

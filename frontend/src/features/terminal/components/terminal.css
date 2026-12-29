@@ -360,19 +360,20 @@
   }
 }
 
-@media (min-width: 640px) {
+/* The header and main padding use Tailwind's rem-based sm and lg breakpoints. */
+@media (min-width: 40rem) {
   .ssh-terminal-page {
     height: calc(100dvh - 7rem);
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .ssh-terminal-page {
     height: calc(100dvh - 8rem);
   }
 }
 
-@media (max-width: 639px) {
+@media (width < 40rem) {
   .ssh-toolbar {
     gap: 8px;
     padding: 10px;

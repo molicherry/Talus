@@ -90,8 +90,11 @@ For a fresh database, open `/setup` and enter the independent `BOOTSTRAP_TOKEN`,
 ### Navigate the console
 
 Use the panel button in the header to collapse or expand the desktop sidebar.
-The browser remembers your choice. On narrow screens, use the menu button to
-open the navigation drawer. **Go to page** or **Ctrl+K** (**⌘K** on Mac)
+Your browser remembers the layout. Open terminals resize without reconnecting,
+and unsaved forms keep their contents. On narrow screens, the menu button opens
+a navigation drawer. The switch to the drawer follows your browser's default font size.
+
+**Go to page** or **Ctrl+K** (**⌘K** on Mac)
 searches the pages available to your account. Select with the arrow keys and
 Enter. Editors and the remote terminal keep their own shortcuts. Page and
 drawer animations respect your system’s reduced motion setting.

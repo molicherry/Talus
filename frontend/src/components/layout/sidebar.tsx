@@ -11,6 +11,8 @@ import { Logo } from "../ui/logo";
 import { useNavigationGroups } from "./navigation";
 
 const VERSION = import.meta.env.VITE_APP_VERSION || "dev";
+// Match the header's Tailwind lg breakpoint, including custom browser font sizes.
+const DESKTOP_QUERY = "(min-width: 64rem)";
 
 interface SidebarProps {
   open: boolean;
@@ -33,9 +35,9 @@ export function Sidebar({ open, collapsed, onClose }: SidebarProps) {
     setOpenedVersion(null);
   }, [releaseVersion]);
 
-  const [desktop, setDesktop] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
+  const [desktop, setDesktop] = useState(() => window.matchMedia(DESKTOP_QUERY).matches);
   useEffect(() => {
-    const media = window.matchMedia("(min-width: 1024px)");
+    const media = window.matchMedia(DESKTOP_QUERY);
     const update = () => setDesktop(media.matches);
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
@@ -160,7 +162,7 @@ export function Sidebar({ open, collapsed, onClose }: SidebarProps) {
             compact ? "w-18" : "w-60",
           )}
         >
-          <div className="flex h-16 shrink-0 items-center overflow-hidden border-b border-sidebar-border pl-[18px]">
+          <div className="flex h-16 shrink-0 items-center overflow-hidden border-b border-sidebar-border pl-[1.125rem]">
             {brand}
           </div>
           {content}
