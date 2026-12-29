@@ -87,6 +87,21 @@ The dashboard is at **<http://localhost:8080>**.
 
 For a fresh database, open `/setup` and enter the independent `BOOTSTRAP_TOKEN`, a username and a password of at least 8 characters. Ordinary login never creates an account. An empty or missing bootstrap token disables initialization; existing accounts still log in normally. With an empty database, startup warns explicitly and `/setup` shows how to configure `BOOTSTRAP_TOKEN` instead of an unusable form. `GET /api/v1/auth/setup` reports both `needed` and `bootstrap_enabled`. Setup discovery/submission have an independent 30 requests/IP/minute budget, unaffected by the login quota. Remove `BOOTSTRAP_TOKEN` from the deployment after setup and restart the Hub. Never reuse `JWT_SECRET` or `VPSMANAGER_MASTER_KEY` as that token, or send it in a URL.
 
+### Navigate the console
+
+Use the panel button in the header to collapse or expand the desktop sidebar.
+The browser remembers your choice. On narrow screens, use the menu button to
+open the navigation drawer. **Go to page** or **Ctrl+K** (**⌘K** on Mac)
+searches the pages available to your account. Select with the arrow keys and
+Enter. Editors and the remote terminal keep their own shortcuts. Page and
+drawer animations respect your system’s reduced motion setting.
+
+In **Dashboard**, select a status count to filter the cards. **Other** groups
+checks in progress and unknown states. Select the same filter again or choose
+the total to show all states. Search by name or host on the dashboard and the
+server list. Filters apply locally and stay active across automatic refreshes.
+The terminal shortcut on each card opens that server’s session.
+
 ### 4. Add a Server
 
 1. Go to **Credentials** → **Add Credential** and save the SSH username and password or private key.
@@ -370,6 +385,10 @@ Administrators can edit an existing key in **API Keys → Edit permissions**. Th
 Upgrades preserve explicit legacy policies and hash-only keys without reissuing secrets. A database with no scopes column receives a fixed read/exec/terminal/metrics/credential/service-read baseline. Existing null/empty scopes are not filled, and removed server IDs do not become unrestricted access. The historical automatic `services:read` grant is retired: keys lacking that scope keep their current policy, even when an old migration marker is missing. Startup reports IDs to review; grant the scope explicitly if needed. Stop the old Hub and retain the database/master key before upgrading. Do not roll back to a binary that regrants scopes or lacks terminal revocation.
 
 ### 3. Install the complete skill
+
+For Codex or DeepSeek Harness, use the corresponding plugin below. Each
+includes the skill and host tools. Install the standalone skill only for other
+clients to avoid duplicate entries.
 
 Obtain `skills/talus/` from this repository or its downloaded source archive.
 Install the entire directory using your AI tool's skill-loading mechanism:

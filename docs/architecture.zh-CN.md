@@ -38,6 +38,7 @@ flowchart LR
 | [frontend/src/lib](../frontend/src/lib)、[types](../frontend/src/types)、[i18n](../frontend/src/i18n) | 共享 API/查询/会话辅助逻辑、数据类型及双语文案 |
 | [tests](../tests) | 验收清单、运行器和生成的覆盖报告 |
 | [skills/talus](../skills/talus) | 可独立安装、通过 API 操作运行中实例的指引 |
+| [plugins/dsh](../plugins/dsh/README.zh-CN.md)、[plugins/codex](../plugins/codex/README.zh-CN.md) | 由宿主管理私有凭据，两个插件分别打包从通用技能生成的副本 |
 
 model 包同时包含存储和响应结构，不是独立的完整公开 API 规范。判断某个接口的实际行为时，应继续查看 handler 与前端解码。
 

@@ -122,6 +122,7 @@ VITE_API_BASE_URL=http://localhost:8080 npm run dev -- --host 127.0.0.1
 | --- | --- |
 | Go 行为 | 用 `gofmt -w` 格式化改动文件，在 `backend/` 运行相关包或用例的 `go test`，按需运行 `go vet ./...`、`go build ./...` |
 | 数据库、鉴权、迁移或并发 | 配置隔离的 `TEST_DATABASE_URL`，运行相关测试及 M1/M2/M4 门禁；并发改动使用 `go test -race` |
+| 通用技能或插件 | 修改通用技能后，用 Node 分别运行两个插件的 `scripts/sync-skills.mjs`，再加 `--check` 检查并执行[插件测试](../tests/README.md#suites) |
 | 前端逻辑或 API 解码 | `(cd frontend && npm run lint && npm test && npm run build)` |
 | 用户交互、终端、文件或设置 | 用 `(cd frontend && npx playwright install --with-deps chromium)` 安装 Chromium；运行 `(cd frontend && npm run test:ui)` 或对应的已记录浏览器套件 |
 | Agent 产物或监控 | 构建并验证 Agent，运行相关 M3/M4 检查；原生 Windows 生命周期改动还需要 M5 |

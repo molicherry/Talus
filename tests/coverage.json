@@ -6181,11 +6181,11 @@
           "run_id": "coverage-tools",
           "implementation": {
             "path": "tests/coverage-tools.test.mjs",
-            "symbol": "DSH skill drift check remains enabled for documentation-only pull requests"
+            "symbol": "DSH and Codex skill drift check remains enabled for documentation-only pull requests"
           },
           "automation_status": "implemented",
           "required": false,
-          "verification": "Check that the independent skill-sync workflow includes pull requests without path filters and runs the generated-skill drift check."
+          "verification": "Verify both bundled skill checks run on documentation-only changes."
         }
       ]
     },
@@ -6282,6 +6282,114 @@
           "automation_status": "implemented",
           "required": false,
           "verification": "Run node --test tests/talus-codex.test.mjs with Node 24+ and OpenSSL. Set TALUS_CODEX_CLI to the pinned CLI path as CI does for an additional isolated marketplace install, skill discovery and MCP call using a local HTTPS fixture."
+        }
+      ]
+    },
+    {
+      "case_id": "TC-09-13",
+      "requirement_ids": [
+        "REQ-09"
+      ],
+      "spec_ref": "tests/coverage.json#/cases/84/scenario",
+      "scenario": "Preserve working state while collapsing desktop navigation, keep the mobile drawer independent, and provide permission-aware keyboard navigation and reduced-motion page transitions.",
+      "implementations": [
+        {
+          "implementation_id": "impl-09-13-rail",
+          "run_id": "ui-charts",
+          "implementation": {
+            "path": "frontend/tests/ui-regressions.browser.mjs",
+            "symbol": "desktop sidebar persists, labels collapsed links and preserves edit drafts across breakpoints"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Exercise a real edit draft, collapsed link labels, viewport changes and reload in the built SPA."
+        },
+        {
+          "implementation_id": "impl-09-13-switcher",
+          "run_id": "ui-charts",
+          "implementation": {
+            "path": "frontend/tests/ui-regressions.browser.mjs",
+            "symbol": "page switcher follows navigation permissions, search and keyboard selection"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Use a non-admin session to check keyboard selection, search results, permission filtering and focus restoration."
+        },
+        {
+          "implementation_id": "impl-09-13-motion",
+          "run_id": "ui-charts",
+          "implementation": {
+            "path": "frontend/tests/ui-regressions.browser.mjs",
+            "symbol": "page motion follows path changes only, respects reduced motion and updates localized titles"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Observe browser animations, locale metadata and reduced motion across authenticated and public routes."
+        },
+        {
+          "implementation_id": "impl-09-13-scroll",
+          "run_id": "ui-charts",
+          "implementation": {
+            "path": "frontend/tests/ui-regressions.browser.mjs",
+            "symbol": "new page navigation resets long scroll while sidebar and in-page changes preserve position"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Verify page-change scrolling, query preservation and the keyboard skip link."
+        },
+        {
+          "implementation_id": "impl-09-13-terminal",
+          "run_id": "ui-charts",
+          "implementation": {
+            "path": "frontend/tests/terminal.browser.mjs",
+            "symbol": "sidebar width changes resize the live PTY without replacing the socket or taking Ctrl+K"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Use the real terminal renderer with a controlled socket to check resize dimensions, output preservation and Ctrl+K delivery."
+        }
+      ]
+    },
+    {
+      "case_id": "TC-09-14",
+      "requirement_ids": [
+        "REQ-09"
+      ],
+      "spec_ref": "tests/coverage.json#/cases/85/scenario",
+      "scenario": "Filter the dashboard and server list using current data and keep status, monitoring shortcuts, long names and actions readable on narrow screens.",
+      "implementations": [
+        {
+          "implementation_id": "impl-09-14-search",
+          "run_id": "ui-charts",
+          "implementation": {
+            "path": "frontend/tests/ui-regressions.browser.mjs",
+            "symbol": "dashboard filters status and host locally, retains filters on refresh and keeps shortcuts clickable"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Combine text and status filters, change the response and refresh, then clear filters without sending writes."
+        },
+        {
+          "implementation_id": "impl-09-14-summary",
+          "run_id": "ui-charts",
+          "implementation": {
+            "path": "frontend/tests/ui-regressions.browser.mjs",
+            "symbol": "phone dashboard keeps statistics in one row and long identifiers inside the viewport"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Check summary positions, mobile page selection and viewport containment with long identifiers."
+        },
+        {
+          "implementation_id": "impl-09-14-lists",
+          "run_id": "ui-charts",
+          "implementation": {
+            "path": "frontend/tests/ui-regressions.browser.mjs",
+            "symbol": "phone resource lists keep labels, long values and touch actions visible without horizontal scrolling"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Exercise the four resource lists at 320px. Verify touch targets, visible labels, named confirmations, cancellation and absence of horizontal scrolling."
         }
       ]
     }

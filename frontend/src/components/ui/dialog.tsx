@@ -8,7 +8,7 @@ import { cn } from "../../lib/utils";
 interface DialogProps {
   open: boolean;
   onClose: () => void;
-  title: string;
+  title: ReactNode;
   children: ReactNode;
   className?: string;
   id?: string;

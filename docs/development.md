@@ -120,6 +120,7 @@ Commands below run from the repository root unless the command changes directory
 | --- | --- |
 | Go behavior | Format changed files with `gofmt -w`; run affected packages/tests using `go test` from `backend/`; run `go vet ./...` and `go build ./...` as appropriate |
 | Database, authentication, migrations or concurrency | Supply an isolated `TEST_DATABASE_URL`; run affected tests and relevant M1/M2/M4 gates; use `go test -race` for concurrency changes |
+| Portable skill or plugin | Run both plugin `scripts/sync-skills.mjs` scripts with Node after editing the shared skill, then use `--check` and the [plugin suites](../tests/README.md#suites) |
 | Frontend logic or API decoding | `(cd frontend && npm run lint && npm test && npm run build)` |
 | User interactions, terminal, files or settings | Install Chromium with `(cd frontend && npx playwright install --with-deps chromium)`; run `(cd frontend && npm run test:ui)` or the relevant documented browser suite |
 | Agent artifacts or monitoring | Build/verify the agents and run relevant M3/M4 checks; native Windows lifecycle changes also need M5 |

@@ -2,14 +2,36 @@ import { Loader2 } from "lucide-react";
 import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { Outlet } from "react-router-dom";
 
+import { useTranslation } from "../../i18n";
 import { prefetchRoutes } from "../../lib/prefetch-routes";
 import { RouteErrorBoundary } from "../ui/error-boundary";
 import { Header } from "./header";
-import { UpdateBanner } from "./update-banner";
+import { PageTransition } from "./page-transition";
 import { Sidebar } from "./sidebar";
+import { UpdateBanner } from "./update-banner";
+
+const COLLAPSE_KEY = "talus-sidebar-collapsed";
+
+function storedCollapse() {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 export function MainLayout() {
+  const { t } = useTranslation();
+  const [collapsed, setCollapsed] = useState(storedCollapse);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const toggleSidebar = () => {
+    setCollapsed(!collapsed);
+    try {
+      localStorage.setItem(COLLAPSE_KEY, String(!collapsed));
+    } catch {
+      // Keep the in-memory preference if storage is unavailable.
+    }
+  };
 
   // The document scrolls, so own its header offset for this layout's lifetime.
   // Apply before paint/anchor effects; cleanup also covers SPA navigation to login.
@@ -32,11 +54,28 @@ export function MainLayout() {
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <a
+        href="#main-content"
+        onClick={event => {
+          event.preventDefault();
+          const main = document.getElementById("main-content");
+          main?.focus({ preventScroll: true });
+          main?.scrollIntoView({ block: "start" });
+        }}
+        className="sr-only z-50 rounded-lg bg-card text-sm font-medium text-link shadow-dropdown focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:px-4 focus:py-2"
+      >
+        {t("header.skipToContent")}
+      </a>
+      <Sidebar collapsed={collapsed} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+        <Header
+          collapsed={collapsed}
+          onToggleSidebar={toggleSidebar}
+          sidebarOpen={sidebarOpen}
+          onOpenSidebar={() => setSidebarOpen(true)}
+        />
         <UpdateBanner />
-        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none sm:p-6 lg:p-8">
           <RouteErrorBoundary>
             <Suspense
               fallback={
@@ -45,7 +84,7 @@ export function MainLayout() {
                 </div>
               }
             >
-              <Outlet />
+              <PageTransition><Outlet /></PageTransition>
             </Suspense>
           </RouteErrorBoundary>
         </main>

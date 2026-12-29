@@ -312,6 +312,31 @@ try {
     assert.equal(first.type, "auth");
   });
 
+  await test("sidebar width changes resize the live PTY without replacing the socket or taking Ctrl+K", async ({ page, goto }) => {
+    await goto("/servers/1/terminal");
+    await until(async () => (await socketCount(page)) === 1, "one socket");
+    await page.evaluate(() => {
+      window.__ws.last().deliver({ type: "connected" });
+      window.__ws.last().deliverBinary([...new TextEncoder().encode("layout output retained\r\n")]);
+    });
+    const latest = async () => (await frames(page)).filter(frame => frame.type === "resize").at(-1);
+    await until(async () => (await latest())?.cols > 0, "initial resize");
+    const initial = await latest();
+    const original = await page.locator(".xterm").elementHandle();
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await until(async () => (await latest()).cols > initial.cols, "more terminal columns");
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
+    await until(async () => (await latest()).cols === initial.cols, "original terminal columns");
+    assert.ok(await original.evaluate(node => node === document.querySelector(".xterm")));
+    assert.equal(await socketCount(page), 1);
+    assert.ok((await terminalText(page)).includes("layout output retained"));
+    assert.deepEqual(await clientInputs(page), []);
+    await page.locator(".xterm-helper-textarea").focus();
+    await page.keyboard.press("Control+k");
+    await until(async () => (await clientInputs(page)).includes("\u000b"), "Ctrl+K reaches the remote shell");
+    assert.equal(await page.getByRole("dialog", { name: "Go to page" }).count(), 0);
+  });
+
   await test("theme changes repaint the live terminal without replacing its socket or output", async ({ page, goto }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await goto("/servers/1/terminal");
