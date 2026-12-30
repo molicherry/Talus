@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-`dsh-plugin-talus` 0.2.0 为 DeepSeek Harness（dsh）打包了完整的
+`dsh-plugin-talus` 0.3.0 为 DeepSeek Harness（dsh）打包了完整的
 [Talus skill](skills/talus/SKILL.md)，并提供宿主请求工具和凭据代理，支持服务器管理、
 SSH 命令、监控、SFTP 和服务代理调用。完整 skill、助手脚本及参考文档均随包提供，
 安装后不依赖 Talus 源码仓库的其余文件。
@@ -68,6 +68,23 @@ shell 工具只获得
 `DSH_TALUS_BROKER`、`DSH_TALUS_HELPER` 路径，插件不会
 注入 API 密钥。skill 在每次 shell 调用中将它们映射为 `TALUS_BROKER`、`TALUS_REQUEST`。
 
+## 自动加载名称
+
+**插件页 → Talus** 中的 **在模型上下文中提供服务器和服务名称**（`resourceContext`）默认开启。
+取消勾选并保存即可关闭，未填密钥时也能保存。需允许 DSH 的可选运行时上下文，
+且当前智能体能使用 `talus_request`。此设置对该 profile 下所有符合条件的会话生效，
+包括与 Talus 无关的对话。
+
+首次使用时，插件并行读取 `GET /api/v1/servers/summary`（`servers:read`）和
+`GET /api/v1/services`（`services:read`）。两份列表分别遵守密钥的服务器范围。
+模型收到最多 4 KiB 的 JSON 目录，只含允许查看的名称、ID、服务显示名及可见的服务器关联。
+目录排除连接信息、描述和使用指南。请勿在名称里填写敏感信息。名称可能保留在会话历史中，
+切换账号后建议新开会话。
+
+每个会话缓存 5 分钟，到期后下次使用时刷新。其他渠道的改动和权限变化可能延迟 5 分钟显示。
+保存新地址或密钥会清空缓存。某个列表超时或无权读取时，仍可使用另一份列表。
+若名称缺失或重名，可让模型用 `talus_request` 实时查询。操作前仍需核实目标、权限和确认要求。
+
 ## 凭据存储和迁移
 
 密钥由 dsh credentials 服务按实例地址保存。升级后，同一凭据库里已按地址保存的密钥可以继续使用。
@@ -119,11 +136,11 @@ npm test
 npm pack
 ```
 
-`npm test` 检查插件，不代表已经验证你的 Talus 部署。`npm pack` 生成 `dsh-plugin-talus-0.2.0.tgz`；此包尚未发布到 npm。
+`npm test` 检查插件，不代表已经验证你的 Talus 部署。`npm pack` 生成 `dsh-plugin-talus-0.3.0.tgz`；此包尚未发布到 npm。
 可以直接安装压缩包（将示例路径替换为实际绝对路径）：
 
 ```bash
-dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.2.0.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.3.0.tgz
 ```
 
 直接安装压缩包会安装运行时依赖。也可以解压后，先在 `package/` 目录执行

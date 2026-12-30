@@ -261,6 +261,9 @@ node ./plugins/codex/server.mjs configure https://talus.example.com
 在隐藏提示中输入密钥，再开启 Codex 新会话。使用 `talus:talus` 技能和
 `talus_request` 调用 API，用 `talus_transfer_setup` 传输二进制文件。
 可跳过第 4 步的独立代理配置。
+如需在本地会话[自动加载名称](../plugins/codex/README.zh-CN.md#可选的自动名称加载)，
+请在 `/hooks` 或 **设置 → Hooks** 中查看两个 Talus 钩子。
+信任后，所有符合条件的会话都会向模型提供权限内的服务器和服务名称。
 
 #### DeepSeek Harness（dsh）
 
@@ -278,6 +281,8 @@ dsh plugin --profile web add ./plugins/dsh
 密钥由 dsh credentials 服务持有；模型使用 `talus_request`，二进制传输使用随包助手。
 保存后即对后续请求生效，无需重新安装或重启。dsh 用户无需手动启动代理。
 DSH 插件 API 仍为预览版本；本插件声明的兼容范围为 `~0.4.0-rc.2`。
+插件默认向模型[提供权限内的服务器和服务名称](../plugins/dsh/README.zh-CN.md#自动加载名称)，
+可在 **插件页 → Talus** 关闭。
 
 ### 4. 为其他 AI 工具配置宿主代理
 

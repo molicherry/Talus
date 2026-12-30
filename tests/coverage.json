@@ -6163,7 +6163,7 @@
           },
           "automation_status": "implemented",
           "required": false,
-          "verification": "With Node.js 24.22.3 (or 26.13.1+), the pinned official DSH CLI and pnpm on PATH, install the packed bundle and local directory into separate clean profiles, start the real DSH host, and verify the plugin activates without missing dependencies."
+          "verification": "Install the archive and local directory in clean profiles with the pinned DSH CLI and pnpm. Verify the directory in two local model requests, tool restrictions, cached names and a tool request to the local HTTPS fixture."
         },
         {
           "implementation_id": "impl-01-13",
@@ -6281,7 +6281,7 @@
           },
           "automation_status": "implemented",
           "required": false,
-          "verification": "Run node --test tests/talus-codex.test.mjs with Node 24+ and OpenSSL. Set TALUS_CODEX_CLI to the pinned CLI path as CI does for an additional isolated marketplace install, skill discovery and MCP call using a local HTTPS fixture."
+          "verification": "Run node --test tests/talus-codex.test.mjs with Node 24+ and OpenSSL. Set TALUS_CODEX_CLI to the pinned CLI path as CI does for an additional isolated marketplace install, skill and untrusted hook discovery and MCP call using a local HTTPS fixture."
         }
       ]
     },
@@ -6401,6 +6401,60 @@
           "automation_status": "implemented",
           "required": true,
           "verification": "Exercise the four resource lists at 320px. Verify touch targets, visible labels, named confirmations, cancellation and absence of horizontal scrolling."
+        }
+      ]
+    },
+    {
+      "case_id": "TC-01-08",
+      "requirement_ids": [
+        "REQ-01"
+      ],
+      "spec_ref": "tests/coverage.json#/cases/86/scenario",
+      "scenario": "Provide a permission-scoped server and service name directory to DSH and Codex conversations without sharing connection details or service instructions.",
+      "implementations": [
+        {
+          "implementation_id": "impl-01-16",
+          "run_id": "talus-private-client",
+          "implementation": {
+            "path": "tests/talus-private-client.test.mjs",
+            "symbol": "resource discovery filters scoped HTTPS results and bounds model context"
+          },
+          "automation_status": "implemented",
+          "required": false,
+          "verification": "Verify the two independent GETs, permitted fields and relationships, byte budget, partial permissions, timeout, cancellation and malformed responses."
+        },
+        {
+          "implementation_id": "impl-01-17",
+          "run_id": "dsh-plugin",
+          "implementation": {
+            "path": "plugins/dsh/tests/plugin.test.mjs",
+            "symbol": "DSH assembles a scoped resource directory and drops stale context on live changes"
+          },
+          "automation_status": "implemented",
+          "required": false,
+          "verification": "Verify DSH runtime context, concurrent assembly, session isolation, expiry, preference and target changes, key rotation and cancellation."
+        },
+        {
+          "implementation_id": "impl-01-18",
+          "run_id": "dsh-plugin",
+          "implementation": {
+            "path": "plugins/dsh/tests/client-conflict.test.mjs",
+            "symbol": "the model directory preference can be changed without a saved key"
+          },
+          "automation_status": "implemented",
+          "required": false,
+          "verification": "Verify the default, save and discard actions, and that changing the preference alone performs no credential write."
+        },
+        {
+          "implementation_id": "impl-01-19",
+          "run_id": "codex-plugin",
+          "implementation": {
+            "path": "tests/talus-codex.test.mjs",
+            "symbol": "Codex hooks refresh scoped names without persisting prompts or resource data"
+          },
+          "automation_status": "implemented",
+          "required": false,
+          "verification": "Run both command hooks in an isolated home. Check freshness, concurrent sessions, key changes in flight, stale-name withdrawal and private cache contents."
         }
       ]
     }

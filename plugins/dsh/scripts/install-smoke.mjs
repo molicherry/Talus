@@ -5,7 +5,8 @@ import { createServer } from 'node:https';
 import { mkdtemp, mkdir, readFile, rm, writeFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const scratch = await mkdtemp(join(tmpdir(), 'talus-dsh-install-'));
@@ -64,7 +65,11 @@ try {
   server = createServer({ key: await readFile(key), cert: await readFile(cert) }, (req, res) => {
     seen.push({ path: req.url, key: req.headers['x-api-key'] });
     res.writeHead(req.headers['x-api-key'] === testKey ? 200 : 401, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ data: [] }));
+    const data = req.url === '/api/v1/servers/summary'
+      ? [{ id: 8, name: '东京主机', host: '10.2.3.4' }]
+      : req.url === '/api/v1/services'
+        ? [{ id: 12, name: 'dash-app', server_id: 8, usage_guide_excerpt: 'not-for-context' }] : [];
+    res.end(JSON.stringify({ data }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `https://127.0.0.1:${server.address().port}`;
@@ -77,10 +82,27 @@ try {
   // A linked directory cannot inherit devDependencies from the checkout.
   await run('npm', ['install', '--omit=dev', '--ignore-scripts'], { cwd: sourceDir });
   const observer = join(scratch, 'observer.mjs');
+  const llm = createRequire(join(sourceDir, 'package.json')).resolve('@deepseek-ai/dsh-llm');
   await writeFile(observer, `
 import { createHash } from 'node:crypto';
+import { createUserMessage, LlmAdapter } from ${JSON.stringify(pathToFileURL(llm).href)};
 export const name = 'talus-smoke-observer';
-export const inject = ['loader', 'skills', 'tools', 'shellEnv', 'credentials'];
+export const inject = ['loader', 'skills', 'tools', 'shellEnv', 'credentials', 'agents', 'systemPrompt', 'llm'];
+
+// Observe the actual model boundary locally, including DSH's context projection.
+class LocalAdapter extends LlmAdapter {
+  requests = [];
+  async resolveModel(provider, model) { return { provider, id: model, name: model }; }
+  async *stream({ messages }) {
+    this.requests.push(messages);
+    yield { type: 'block-start', index: 0, blockType: 'text' };
+    yield { type: 'text-delta', index: 0, text: 'ok' };
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'ok' } };
+    yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 2 } };
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  }
+}
+
 export function apply(ctx) {
   let busy = false, done = false;
   const timer = setInterval(async () => {
@@ -96,6 +118,36 @@ export function apply(ctx) {
       if (JSON.stringify(shell).includes(${JSON.stringify(testKey)})) throw new Error('credential entered shell environment');
       const ref = 'TALUS_' + createHash('sha256').update(${JSON.stringify(url)}).digest('hex').toUpperCase();
       await ctx.credentials.set(ref, ${JSON.stringify(testKey)});
+      const adapter = new LocalAdapter();
+      const modelSelection = { provider: 'fixture', model: 'directory-check' };
+      ctx.llm.registerAdapter([modelSelection.provider], adapter);
+      const handle = await ctx.agents.create({ agentOptions: modelSelection });
+      try {
+        const agent = handle.agent;
+        const context = { agent, session: agent.session, scope: agent, modelSelection };
+        const listing = assembly => ctx.systemPrompt.refreshContext(assembly, context)
+          .contexts.find(item => item.name === 'talus:directory')?.text;
+        const allow = agent.ctx.tools.restrict({ deny: ['talus_request'] });
+        if (listing(await ctx.systemPrompt.assemble(context))) throw new Error('directory visible to restricted agent');
+        allow();
+        for (let i = 0; i < 2; i++) {
+          const text = 'Talus smoke turn ' + i;
+          agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }));
+          await agent.whenIdle();
+          // Some profiles also request a conversation title. Match the turn by its input.
+          const messages = adapter.requests.find(rows => rows.some(row =>
+            row.source?.kind === 'user' && row.content.some(part => part.text === text)));
+          const matches = messages?.filter(row => JSON.stringify(row).includes('东京主机'));
+          const directory = JSON.stringify(matches);
+          if (matches?.length !== 1 || matches[0].role !== 'user' || !directory.includes('dash-app') ||
+            directory.includes('10.2.3.4') || directory.includes('not-for-context') ||
+            directory.includes(${JSON.stringify(testKey)})) throw new Error('invalid Talus directory in model context');
+        }
+        const assembly = await ctx.systemPrompt.assemble(context);
+        if (!listing(assembly)) throw new Error('missing cached directory');
+        agent.ctx.tools.restrict({ deny: ['talus_request'] });
+        if (listing(assembly)) throw new Error('cached directory visible after tool restriction');
+      } finally { await handle.dispose(); }
       const batch = await ctx.tools.execute({
         calls: [{ type: 'tool-call', id: 'talus-install-smoke', name: 'talus_request',
           arguments: JSON.stringify({ path: '/api/v1/servers' }) }],
@@ -124,8 +176,10 @@ export function apply(ctx) {
     const before = seen.length;
     await run('dsh', ['--profile', 'web', '--patch', patch, '--no-open', '--host', '127.0.0.1', '--port', '0'],
       { env: { ...env, NODE_EXTRA_CA_CERTS: cert }, timeout: 90_000, marker: 'TALUS_INSTALL_SMOKE_ACTIVE' });
-    assert.deepEqual(seen.slice(before), [{ path: '/api/v1/servers', key: testKey }]);
-    console.log(`✓ ${mode}: clean DSH profile activated the plugin and made a verified HTTPS tool request`);
+    assert.deepEqual(seen.slice(before).map(call => call.path).sort(),
+      ['/api/v1/servers', '/api/v1/servers/summary', '/api/v1/services']);
+    assert.ok(seen.slice(before).every(call => call.key === testKey));
+    console.log(`✓ ${mode}: verified two local model requests with a scoped directory and one HTTPS tool request`);
   }
 } finally {
   for (const child of processes) { try { if (process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch {} }

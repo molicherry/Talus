@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-`dsh-plugin-talus` 0.2.0 bundles the [Talus skill](skills/talus/SKILL.md) for
+`dsh-plugin-talus` 0.3.0 bundles the [Talus skill](skills/talus/SKILL.md) for
 DeepSeek Harness (dsh), with a host request tool and credential broker. It supports
 server management, SSH execution, monitoring, SFTP, and service relay. The complete
 skill, helpers, and references are included; installation does not require the
@@ -80,6 +80,29 @@ ACL. Restrict the account and temporary directory to trusted users. Shell tools 
 `DSH_TALUS_BROKER` and `DSH_TALUS_HELPER` paths, never an injected API key. The
 skill maps these paths to `TALUS_BROKER` and `TALUS_REQUEST` for each shell call.
 
+## Automatic name lookup
+
+**Include server and service names in model context** is on by default in
+**Plugins → Talus** (`resourceContext`). Clear it and save to opt out, even
+before entering a key. DSH must allow optional runtime context and expose
+`talus_request` to the agent. This applies to every eligible conversation
+in that profile, including conversations about other topics.
+
+On first use the plugin reads `GET /api/v1/servers/summary` (`servers:read`)
+and `GET /api/v1/services` (`services:read`) in parallel. Each list respects
+the key's server restrictions. The model receives a JSON snapshot of up to
+4 KiB with permitted names, IDs, service display names and visible server
+associations. Connection details, descriptions and guides are excluded.
+Keep secrets out of names. Names may remain in chat history. Start a new
+conversation when switching accounts.
+
+The session reuses the snapshot for five minutes and refreshes on the next
+request. Changes made elsewhere, including permission changes, can take that
+long to appear. Saving a different URL or key clears the cached view. A slow
+or denied list can leave a partial directory. If a name is missing or ambiguous,
+ask for a fresh lookup with `talus_request`. Actions still require the usual
+permissions, target verification and confirmation.
+
 ## Credential storage and migration
 
 DSH's credentials service stores each key under a reference derived from the
@@ -146,11 +169,11 @@ npm pack
 
 `npm test` checks the plugin; it does not validate your deployed Talus instance.
 `npm pack`
-creates `dsh-plugin-talus-0.2.0.tgz`; this package has not been published to npm.
+creates `dsh-plugin-talus-0.3.0.tgz`; this package has not been published to npm.
 Install the archive directly (replace the example with its absolute path):
 
 ```bash
-dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.2.0.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.3.0.tgz
 ```
 
 The archive installation installs its runtime dependencies. You can also extract

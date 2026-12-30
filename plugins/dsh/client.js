@@ -5,6 +5,8 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const h = React.createElement;
     const en = {
+      directory: 'Include server and service names in model context',
+      directoryHint: 'Share permitted names, IDs and their relationships with the model. Refreshes after 5 minutes of use. Names may remain in chat history.',
       url: 'Talus URL', urlHint: 'HTTPS base address without /api/v1. Each address has its own saved key.',
       key: 'API key', keyHint: 'Enter the address first, then its key. Saved keys are never filled back in. Leave blank to keep a key already saved for this address; editing the address clears any unsaved key.',
       save: 'Save', saving: 'Saving…', saved: 'Configuration saved. New requests use it immediately.',
@@ -29,6 +31,8 @@ window.__ModuleLoader__.load({
       storage: 'Keys use DSH’s native credential store, which defaults to a private local file. It is not an encrypted OS keychain and does not isolate processes running as the same OS user.',
     };
     const zh = {
+      directory: '在模型上下文中提供服务器和服务名称',
+      directoryHint: '仅提供密钥可见的名称、ID 和关联关系。缓存 5 分钟，下次使用时刷新。名称可能保留在会话历史中。',
       url: 'Talus 地址', urlHint: 'HTTPS 实例基础地址，不含 /api/v1。不同地址分别保存对应密钥。',
       key: 'API key', keyHint: '请先填写地址，再填写对应密钥。已保存的密钥不会回填，留空保留此地址已有的密钥；修改地址会清空尚未保存的密钥。',
       save: '保存', saving: '保存中…', saved: '配置已保存，后续请求立即生效。',
@@ -94,6 +98,7 @@ window.__ModuleLoader__.load({
       const legacyKey = description.view?.namespaces?.find(row => row.ns === 'talus')?.secrets?.some(
         slot => slot.set && slot.path.length === 1 && slot.path[0] === 'apiKey');
       const [url, setUrl] = React.useState('');
+      const [resourceContext, setResourceContext] = React.useState(true);
       const [apiKey, setApiKey] = React.useState('');
       const [clearKey, setClearKey] = React.useState(false);
       const [dirty, setDirty] = React.useState(false);
@@ -112,6 +117,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (!dirty) {
           setUrl(typeof snapshot.value?.url === 'string' ? snapshot.value.url : '');
+          setResourceContext(snapshot.value?.resourceContext !== false);
           setRevision(snapshot.revision);
         }
       }, [snapshot, dirty]);
@@ -149,6 +155,7 @@ window.__ModuleLoader__.load({
       }
       function reset() {
         setUrl(typeof snapshot.value?.url === 'string' ? snapshot.value.url : '');
+        setResourceContext(snapshot.value?.resourceContext !== false);
         setApiKey(''); setClearKey(false); setDirty(false); setMessage('');
         setRevision(snapshot.revision);
         setCredentialRevision(value => value + 1);
@@ -156,6 +163,22 @@ window.__ModuleLoader__.load({
       async function save(event) {
         event.preventDefault();
         if (!editable || !dirty || savingNow.current) return;
+        const changes = [];
+        if (resourceContext !== (snapshot.value?.resourceContext !== false)) {
+          changes.push({ op: 'set', path: ['resourceContext'], value: resourceContext });
+        }
+        // A privacy preference can be saved before setup or after key removal.
+        if (changes.length && !apiKey && !clearKey && url === (snapshot.value?.url ?? '')) {
+          savingNow.current = true;
+          setSaving(true);
+          try {
+            if (!await talusForm.mutate(changes, revision)) throw new Error('Settings changed');
+            setDirty(false);
+            setMessage('saved');
+          } catch { setMessage('failed'); }
+          finally { savingNow.current = false; setSaving(false); }
+          return;
+        }
         let address;
         try {
           address = canonicalAddress(url, clearKey && !apiKey.trim());
@@ -200,9 +223,8 @@ window.__ModuleLoader__.load({
           try { savedAddress = canonicalAddress(snapshot.value?.url ?? '', true); } catch {}
           // Native key writes can trigger Host-side legacy cleanup, which advances
           // settings revision. Same-address key changes need no settings write.
-          const accepted = address === savedAddress || await talusForm.mutate([
-            { op: 'set', path: ['url'], value: address },
-          ], revision);
+          if (address !== savedAddress) changes.unshift({ op: 'set', path: ['url'], value: address });
+          const accepted = !changes.length || await talusForm.mutate(changes, revision);
           aborted(signal);
           if (accepted) {
             setApiKey(''); setClearKey(false); setDirty(false);
@@ -246,6 +268,14 @@ window.__ModuleLoader__.load({
         credentialMessage ? h('p', { role: 'status' }, t(credentialMessage)) : null,
         credential.writable === false ? h('p', { role: 'status' }, t('keyReadOnly')) : null,
         clearKey ? h('p', { role: 'status' }, t('clearPending')) : null,
+        h('label', { style: { display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 8, rowGap: 5, alignItems: 'center' } },
+          h('input', {
+            type: 'checkbox', name: 'talus-resource-context', checked: resourceContext,
+            disabled: !editable || !secureUi(), style: { margin: 0, width: 16, height: 16 },
+            onChange: event => { edit(); setResourceContext(event.target.checked); },
+          }),
+          h('span', { style: { fontWeight: 600 } }, t('directory')),
+          h('small', { style: { gridColumn: 2, opacity: 0.75 } }, t('directoryHint'))),
         message ? h('p', { role: message === 'saved' || message === 'cleared' ? 'status' : 'alert' }, t(message)) : null,
         !snapshot.writable ? h('p', { role: 'status' }, t('readOnly')) : null,
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },

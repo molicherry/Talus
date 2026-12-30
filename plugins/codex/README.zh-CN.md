@@ -9,7 +9,7 @@
 ## 安装
 
 在运行 Codex 的主机上打开可信终端。进入 Talus 仓库根目录或独立插件包解压后的根目录，
-保留与 `plugins` 同级的隐藏目录 `.agents`，执行以下命令。
+保留隐藏目录 `.agents` 和 `plugins/codex/.codex-plugin`，执行以下命令。
 
 ```bash
 codex plugin marketplace add .
@@ -33,6 +33,23 @@ node ./plugins/codex/server.mjs configure https://talus.example.com
 如果看不到工具，检查插件是否启用、Codex 能否在 PATH 中找到 `node`，以及管理员是否允许
 本地插件和 stdio MCP 服务。
 
+## 可选的自动名称加载
+
+在本地 Codex CLI 输入 `/hooks`，或在桌面端打开 **设置 → Hooks**，检查并信任 Talus 的
+两个[钩子](https://developers.openai.com/codex/hooks/)，然后新开会话。
+启用后，**所有符合条件的会话**都会向模型提供名称目录，包括与 Talus 无关的项目。
+关闭两个钩子即可停止自动加载。宿主不支持钩子或尚未授信时，仍可按需使用 MCP 工具。
+
+- `SessionStart` 在启动或恢复会话时加载目录。`UserPromptSubmit` 在发送消息时检查缓存，
+  满 5 分钟或发现地址、密钥改变时重新拉取，结果未变就跳过重复注入。
+  在 Talus 后台修改权限后，目录可能延迟 5 分钟更新。
+- 钩子只请求 `GET /api/v1/servers/summary`（`servers:read`）和
+  `GET /api/v1/services`（`services:read`），遵守密钥的服务器范围。
+  单个接口无权访问或超时，仍可使用另一份列表。缺失或重名时，请用 `talus_request` 复查。
+- 目录最多 4 KiB，只含名称、ID、服务显示名和可见的服务器关联。连接字段、描述和使用指南
+  不进入目录。请勿在名称里填写敏感信息。钩子不会把提示词传给 Talus，
+  `PLUGIN_DATA` 中只缓存摘要和过期时间。名称可能保留在历史中，切换账号或缩小权限时请新开会话。
+
 ## 请求和凭据
 
 - `talus_request` 接受 `/api/v1/servers` 这类相对路径，返回 HTTP 状态、过滤后的响应头
@@ -47,8 +64,9 @@ node ./plugins/codex/server.mjs configure https://talus.example.com
 
 ## 更新和卸载
 
-保留本地插件市场目录。更新目录内容后，重新运行 `codex plugin add talus@talus-plugins`
-并开启新会话。如需卸载插件和移除本地市场，运行以下命令。
+保留本地插件市场目录。从 0.1.0 升级时，完整替换插件目录，避免旧版
+`plugins/codex/plugin.json` 覆盖新隐藏清单。重新运行 `codex plugin add talus@talus-plugins`，
+检查有变更的钩子并开启新会话。如需卸载插件和移除本地市场，运行以下命令。
 
 ```bash
 codex plugin remove talus@talus-plugins
@@ -63,4 +81,4 @@ codex plugin marketplace remove talus-plugins
 `plugins/codex/scripts/skill-configuration.md`。执行 `node plugins/codex/scripts/sync-skills.mjs`
 同步技能、图标与许可证，加 `--check` 检查差异。在提供 OpenSSL 的环境中运行
 `node --test tests/talus-codex.test.mjs`。将 `TALUS_CODEX_CLI` 设为可执行文件的绝对路径，
-可额外验证隔离安装、技能发现及通过 MCP 调用本地 HTTPS 测试服务。
+可额外验证隔离安装、技能和钩子发现及通过 MCP 调用本地 HTTPS 测试服务。

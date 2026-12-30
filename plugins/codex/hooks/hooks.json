@@ -1,0 +1,27 @@
+{
+  "description": "Add a scoped Talus name directory to local sessions. Refresh on use after five minutes.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/catalog.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/catalog.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

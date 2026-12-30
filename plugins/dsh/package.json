@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-talus",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Manage Talus servers, monitoring, files, and registered services from DeepSeek Harness.",
   "license": "MIT",
   "icon": "./icon.svg",
@@ -17,6 +17,7 @@
     "index.js",
     "icon.svg",
     "credentials.mjs",
+    "context.mjs",
     "client.js",
     "cordis.patch.yml",
     "locale",

@@ -429,6 +429,10 @@ node ./plugins/codex/server.mjs configure https://talus.example.com
 Enter the key at the hidden prompt, then open a new Codex session. Use
 `talus:talus` with `talus_request` for API calls and `talus_transfer_setup`
 for binary transfers. You can skip the standalone broker setup in step 4.
+For [automatic name lookup](plugins/codex/README.md#optional-automatic-name-lookup)
+in local sessions, review both Talus hooks in `/hooks` or **Settings → Hooks**.
+Trusting them shares permitted server and service names with the model in
+every eligible conversation.
 
 #### DeepSeek Harness (dsh)
 
@@ -449,6 +453,8 @@ the model uses `talus_request`, while binary transfers use the bundled helper.
 Saved settings apply to later requests without reinstalling or restarting.
 No manual broker startup is required for dsh. Its plugin API is in preview;
 the package declares compatibility with `~0.4.0-rc.2`.
+The plugin [shares allowed server and service names](plugins/dsh/README.md#automatic-name-lookup)
+with the model by default. You can disable this in **Plugins → Talus**.
 
 ### 4. Configure the host broker for other AI tools
 

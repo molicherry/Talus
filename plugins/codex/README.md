@@ -10,8 +10,8 @@ CI checks the official CLI 0.180.0.
 ## Install
 
 Use a trusted terminal on the machine running Codex. From the root of the
-Talus checkout or extracted plugin archive, keep the hidden `.agents` directory
-alongside `plugins` and run:
+Talus checkout or extracted plugin archive, keep both hidden directories
+`.agents` and `plugins/codex/.codex-plugin`. Run the following commands.
 
 ```bash
 codex plugin marketplace add .
@@ -37,6 +37,29 @@ open a new session. Try asking:
 If tools are missing, check that the plugin is enabled, `node` is on Codex's
 PATH, and your administrator allows local plugins and stdio MCP servers.
 
+## Optional automatic name lookup
+
+In local Codex, review and trust both Talus [hooks](https://developers.openai.com/codex/hooks/)
+in `/hooks` (CLI) or **Settings → Hooks** (desktop). Open a new session.
+This shares a directory with the model in **every eligible conversation**,
+including unrelated projects. Disable both hooks to stop sharing. The MCP
+tools work independently if hooks are unavailable or left untrusted.
+
+- `SessionStart` loads the directory at session start or resume.
+  `UserPromptSubmit` checks freshness on each prompt. It fetches again after
+  five minutes or when the URL or key changes, and skips unchanged results.
+  Changes to permissions in Talus can take five minutes to appear.
+- The hook only requests `GET /api/v1/servers/summary` (`servers:read`) and
+  `GET /api/v1/services` (`services:read`), subject to the key's server limits.
+  A missing permission or a slow endpoint can leave one list empty.
+  Ask `talus_request` to look up missing or ambiguous targets before acting.
+- The model receives up to 4 KiB of names, IDs, service display names and
+  visible server associations. The directory excludes connection fields,
+  descriptions and guides. Keep secrets out of names. The hook never sends
+  your prompt to Talus. Only digests and expiry times are cached in `PLUGIN_DATA`.
+  Earlier names can remain in history. Start a new conversation when switching
+  accounts or reducing permissions.
+
 ## How requests work
 
 - `talus_request` accepts a relative path such as `/api/v1/servers` and returns
@@ -55,8 +78,10 @@ PATH, and your administrator allows local plugins and stdio MCP servers.
 
 ## Update or remove
 
-Keep the catalog directory available. After updating it, run
-`codex plugin add talus@talus-plugins` again and start a new session.
+Keep the catalog directory available. Replace the old plugin directory in
+full when upgrading from 0.1.0. Its root `plugins/codex/plugin.json` can
+shadow the new hidden manifest. Run `codex plugin add talus@talus-plugins`
+again, review changed hooks and start a new session.
 To uninstall the plugin and remove its local catalog:
 
 ```bash
@@ -75,4 +100,4 @@ Regenerate the bundled skill, icon and license with
 `node plugins/codex/scripts/sync-skills.mjs`. Use `--check` to detect drift.
 Run `node --test tests/talus-codex.test.mjs` with OpenSSL available.
 Set `TALUS_CODEX_CLI` to the absolute executable path to include an isolated
-installation, skill discovery and MCP invocation against a local HTTPS fixture.
+installation, skill and hook discovery and MCP invocation against a local HTTPS fixture.

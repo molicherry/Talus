@@ -10,6 +10,11 @@ If a previous version stored the key in settings, enter it here once. Saving
 clears that field. A key saved for this address in the credential store remains
 usable after upgrading. Environment fallbacks are ignored.
 
+By default, each eligible chat shares allowed server and service names, IDs
+and associations with the model. The directory refreshes on use after five
+minutes. Clear the name-sharing checkbox and save to opt out. Earlier names
+can remain in chat history.
+
 Use the `talus` skill and `talus_request` for server management, SSH commands,
 monitoring, files, and service relay. Existing Talus scopes still apply. The plugin
 starts its credential broker automatically; no API-key shell variable is needed.

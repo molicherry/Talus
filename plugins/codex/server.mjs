@@ -2,7 +2,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import manifest from './plugin.json' with { type: 'json' };
+import manifest from './.codex-plugin/plugin.json' with { type: 'json' };
 import { createBroker, readHostConfig, runBrokerCLI } from './skills/talus/scripts/broker.mjs';
 import { requestText, TalusRequestError } from './skills/talus/scripts/private-client.mjs';
 

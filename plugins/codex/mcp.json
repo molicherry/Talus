@@ -4,7 +4,8 @@
     "talus": {
       "type": "stdio",
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/server.mjs"]
+      "cwd": "./",
+      "args": ["./server.mjs"]
     }
   }
 }

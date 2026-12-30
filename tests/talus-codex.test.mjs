@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { access, chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,12 +57,18 @@ async function fixture(t) {
     '-subj', '/CN=Talus Codex fixture', '-addext', 'subjectAltName=IP:127.0.0.1',
     '-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', key, '-out', cert], { stdio: 'ignore' });
   const calls = [];
+  const directory = new Map();
   const binary = Buffer.from([0, 1, 128, 254, 255]);
   const server = createServer({ key: await readFile(key), cert: await readFile(cert) }, async (req, res) => {
     const body = [];
     for await (const chunk of req) body.push(chunk);
     const key = req.headers['x-api-key'];
-    calls.push({ key, path: req.url, body: Buffer.concat(body).toString() });
+    calls.push({ key, method: req.method, path: req.url, body: Buffer.concat(body).toString() });
+    if (directory.has(req.url)) {
+      const [status, data] = await directory.get(req.url)();
+      res.writeHead(status, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ data }));
+    }
     if (req.url.endsWith('/stall')) {
       res.write('started');
       return;
@@ -84,7 +90,7 @@ async function fixture(t) {
   });
   const url = 'https://127.0.0.1:' + server.address().port + '/proxy';
   const save = apiKey => writeFile(config, JSON.stringify({ url, apiKey }), { mode: 0o600 });
-  return { calls, config, env, home, binary, save };
+  return { calls, config, directory, env, home, binary, save };
 }
 
 test('Codex plugin is portable and keeps Talus credentials in the MCP host', async t => {
@@ -94,18 +100,19 @@ test('Codex plugin is portable and keeps Talus credentials in the MCP host', asy
   assert.equal(entry.source.source, 'local');
   const plugin = join(home, 'installed copy');
   await cp(join(root, entry.source.path), plugin, { recursive: true });
-  const manifest = JSON.parse(await readFile(join(plugin, 'plugin.json')));
+  const manifest = JSON.parse(await readFile(join(plugin, '.codex-plugin/plugin.json')));
   assert.equal(manifest.name, entry.name);
-  await access(join(plugin, manifest.extensions['com.openai'].interface.logo));
-  const { mcpServers: { talus } } = JSON.parse(await readFile(join(plugin, 'mcp.json')));
+  await access(join(plugin, manifest.interface.logo));
+  const { mcpServers: { talus } } = JSON.parse(await readFile(join(plugin, manifest.mcpServers)));
   assert.equal(talus.type, 'stdio');
   assert.equal(talus.command, 'node');
+  assert.equal(talus.cwd, './');
   const skill = await readFile(join(plugin, 'skills/talus/SKILL.md'), 'utf8');
   assert.match(skill, /talus_request/);
   assert.match(skill, /talus_transfer_setup/);
   assert.doesNotMatch(skill, /talus:portable-setup|DSH_TALUS/);
-  const start = () => rpc(t, process.execPath, talus.args.map(arg => arg.replace('${PLUGIN_ROOT}', plugin)),
-    { cwd: home, env: { ...env, TALUS_API_KEY: 'ignored-environment-key', TALUS_URL: 'https://ignored.invalid' } });
+  const start = () => rpc(t, process.execPath, talus.args,
+    { cwd: join(plugin, talus.cwd), env: { ...env, TALUS_API_KEY: 'ignored-environment-key', TALUS_URL: 'https://ignored.invalid' } });
   const host = start();
   const { request } = host;
   const tool = async (args, name = 'talus_request') => {
@@ -209,6 +216,101 @@ test('Codex plugin is portable and keeps Talus credentials in the MCP host', asy
   });
 });
 
+test('Codex hooks refresh scoped names without persisting prompts or resource data', async t => {
+  const { calls, config, directory, env, home, save } = await fixture(t);
+  const pluginData = join(home, 'plugin data');
+  const cache = join(pluginData, 'talus-directory-v1');
+  const hosts = '/proxy/api/v1/servers/summary', apps = '/proxy/api/v1/services';
+  const first = secret(), second = secret();
+  const prompt = 'private test prompt';
+  const forbidden = [first, second, prompt, 'private-fixture-session', '10.0.0.4', 'hidden-guide', '127.0.0.1'];
+  const hook = async (event, session = 'private-fixture-session', data = pluginData) => {
+    const proc = exec(process.execPath, [join(root, 'plugins/codex/hooks/catalog.mjs')],
+      { cwd: home, env: { ...env, PLUGIN_DATA: data }, timeout: 6000 });
+    proc.child.stdin.end(JSON.stringify({ hook_event_name: event, session_id: session, prompt }));
+    const { stdout, stderr } = await proc;
+    assert.equal(stderr, '');
+    for (const item of forbidden) assert.ok(!stdout.includes(item), 'sensitive hook output');
+    if (!stdout) return '';
+    const { hookSpecificOutput: result } = JSON.parse(stdout);
+    assert.equal(result.hookEventName, event);
+    return result.additionalContext;
+  };
+  const start = () => hook('SessionStart'), submit = () => hook('UserPromptSubmit');
+  directory.set(hosts, () => [200, [{ id: 8, name: '东京主机', host: '10.0.0.4' }]]);
+  directory.set(apps, () => [200, [{ id: 13, name: 'metrics', display_name: '监控中心', server_id: 8, usage_guide_excerpt: 'hidden-guide' }]]);
+  assert.equal(await start(), '');
+  await save(first);
+  assert.equal(await hook('Stop'), '');
+  assert.equal(await hook('SessionStart', ''), '');
+  assert.equal(await hook('UserPromptSubmit', 'session', ''), '');
+  assert.equal(calls.length, 0);
+
+  const listing = await start();
+  assert.match(listing, /东京主机/);
+  assert.match(listing, /监控中心/);
+  assert.match(listing, /"server_id":8/);
+  assert.deepEqual(calls.map(call => call.path).sort(), [hosts, apps].sort());
+  assert.ok(calls.every(call => call.key === first && call.method === 'GET' && !call.body));
+  const files = await readdir(cache);
+  assert.equal(files.length, 1);
+  assert.match(files[0], /^[a-f0-9]{64}\.json$/);
+  const marker = join(cache, files[0]);
+  const expire = async () => {
+    const record = JSON.parse(await readFile(marker, 'utf8'));
+    record.until = Date.now() - 1;
+    await writeFile(marker, JSON.stringify(record));
+  };
+  const saved = await readFile(marker, 'utf8');
+  for (const item of [...forbidden, '东京主机', '监控中心', 'metrics']) assert.ok(!saved.includes(item));
+  if (process.platform !== 'win32') assert.equal((await stat(marker)).mode & 0o777, 0o600);
+  assert.equal(await submit(), '');
+  assert.equal(calls.length, 2);
+  await expire();
+  assert.equal(await submit(), '', 'unchanged results should not repeat after expiry');
+  assert.equal(calls.length, 4);
+  assert.equal(await start(), listing, 'a resumed session receives a fresh snapshot');
+  assert.equal(calls.length, 6);
+
+  await save(second);
+  directory.set(hosts, () => [403, []]);
+  const limited = await submit();
+  assert.match(limited, /监控中心/);
+  assert.doesNotMatch(limited, /东京主机|server_id/);
+  assert.equal(calls.length, 8);
+  assert.ok(calls.slice(-2).every(call => call.key === second));
+  directory.set(apps, () => [401, []]);
+  await expire();
+  assert.match(await submit(), /Discard/);
+  assert.equal(await submit(), '');
+  assert.equal(calls.length, 10);
+
+  // Reconfigure the account while a response is in flight.
+  directory.set(apps, async () => { await save(first); return [200, [{ id: 12, name: 'old-result' }]]; });
+  assert.equal(await start(), '');
+  directory.set(apps, () => [200, [{ id: 14, name: 'new-result' }]]);
+  assert.match(await submit(), /new-result/);
+  await rm(config);
+  assert.match(await submit(), /Discard/);
+  assert.equal(await submit(), '');
+  assert.equal(calls.length, 14);
+  assert.deepEqual(await readdir(cache), []);
+
+  await save(first);
+  const sessions = ['work-a', 'work-b', 'work-c'];
+  const initial = await Promise.all(sessions.map(session => hook('SessionStart', session)));
+  assert.ok(initial.every(value => value.includes('new-result')));
+  const count = calls.length;
+  const followup = await Promise.all(sessions.map(session => hook('UserPromptSubmit', session)));
+  assert.ok(followup.every(value => !value));
+  assert.equal(calls.length, count, 'concurrent sessions retain independent freshness markers');
+  for (let i = 0; i < 32; i++) await writeFile(join(cache, String(i).padStart(64, '0') + '.json'), '{}');
+  await writeFile(join(cache, 'unrelated.txt'), 'keep');
+  await start();
+  assert.equal((await readdir(cache)).filter(file => file.endsWith('.json')).length, 32);
+  assert.equal(await readFile(join(cache, 'unrelated.txt'), 'utf8'), 'keep');
+});
+
 if (process.env.TALUS_CODEX_CLI) {
   test('Codex loads the repository marketplace, skill and authenticated tool in an isolated profile', async t => {
     const { calls, env, home, save } = await fixture(t);
@@ -239,6 +341,10 @@ wire_api = "responses"
     };
     await send('initialize', { clientInfo: { name: 'talus_verify', version: '0.1.0' }, capabilities: { experimentalApi: true } });
     app.send({ method: 'initialized' });
+    const listedHooks = await send('hooks/list', { cwds: [home] });
+    const hooks = listedHooks.data[0].hooks.filter(hook => hook.pluginId === installed.pluginId);
+    assert.deepEqual(hooks.map(hook => hook.eventName).sort(), ['sessionStart', 'userPromptSubmit']);
+    assert.ok(hooks.every(hook => hook.trustStatus === 'untrusted' && hook.command.includes('catalog.mjs')));
     const { data } = await send('skills/list', { cwds: [home], forceReload: true });
     const skill = data[0].skills.find(item => item.pluginId === installed.pluginId);
     assert.ok(skill?.enabled);
