@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-`dsh-plugin-talus` 0.3.0 为 DeepSeek Harness（dsh）打包了完整的
+`dsh-plugin-talus` 0.3.1 为 DeepSeek Harness（dsh）打包了完整的
 [Talus skill](skills/talus/SKILL.md)，并提供宿主请求工具和凭据代理，支持服务器管理、
 SSH 命令、监控、SFTP 和服务代理调用。完整 skill、助手脚本及参考文档均随包提供，
 安装后不依赖 Talus 源码仓库的其余文件。
@@ -55,7 +55,10 @@ Desktop 需要先启动一次以初始化 profile，
 
 模型通过 `talus_request` 提交必填的 `path`，以及可选的 `method`、`json`、`headers`、
 `timeout_ms`。工具返回 `status`、`headers` 和字符串 `body`；文本/JSON 请求与响应体
-限制为 1 MiB。默认超时为 30000 毫秒，最多可设为 300000 毫秒。
+限制为 1 MiB。传输超时通常默认为 30000 毫秒，最多 300000 毫秒。对于 Exec，
+在上限允许时会为 SSH 命令预算额外预留 5 秒。显式指定的超时优先。即便 HTTP 200，
+也要检查 `exec.outcome`、`exec.exit_code` 和截断标记。工具会请求支持该参数的
+Hub 每路最多保留 64 KiB。需要更长的输出时，请用助手的 `--output` 保存到文件。
 宿主取得已保存密钥，只向已配置的 HTTPS 目标添加原有 `X-API-Key` 头。
 TLS 保护传输中的认证头；代理不跟随重定向。不引入签名协议，也不修改 Talus 后端认证。
 
@@ -67,6 +70,10 @@ Windows ACL；插件不会单独设置或验证管道 ACL，应限制账户和�
 shell 工具只获得
 `DSH_TALUS_BROKER`、`DSH_TALUS_HELPER` 路径，插件不会
 注入 API 密钥。skill 在每次 shell 调用中将它们映射为 `TALUS_BROKER`、`TALUS_REQUEST`。
+
+耗时上传建议使用 `--upload-state FILE` [断点续传](skills/talus/references/files.md#resume-an-upload)。
+请妥善保管本地状态文件。助手续传前会核对 Hub 的实际偏移量，在 SHA-256 校验和文件发布
+都完成后才报告成功。助手不会自动重试 SSH 命令。
 
 ## 自动加载名称
 
@@ -136,11 +143,11 @@ npm test
 npm pack
 ```
 
-`npm test` 检查插件，不代表已经验证你的 Talus 部署。`npm pack` 生成 `dsh-plugin-talus-0.3.0.tgz`；此包尚未发布到 npm。
+`npm test` 检查插件，不代表已经验证你的 Talus 部署。`npm pack` 生成 `dsh-plugin-talus-0.3.1.tgz`；此包尚未发布到 npm。
 可以直接安装压缩包（将示例路径替换为实际绝对路径）：
 
 ```bash
-dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.3.0.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.3.1.tgz
 ```
 
 直接安装压缩包会安装运行时依赖。也可以解压后，先在 `package/` 目录执行

@@ -6,6 +6,7 @@ import { credentialReference } from './credentials.mjs';
 import { registerDirectory } from './context.mjs';
 import { createBroker } from './skills/talus/scripts/broker.mjs';
 import { requestText, validateBaseUrl } from './skills/talus/scripts/private-client.mjs';
+import { requestTimeout } from './skills/talus/scripts/exec.mjs';
 
 export { credentialReference } from './credentials.mjs';
 export const name = 'talus';
@@ -25,11 +26,17 @@ export const Config = z.object({
     .description('Legacy field; re-enter the key in Plugins → Talus to use the credential service.').volatile(),
 });
 
+function credentialAbort(signal) {
+  return new Error(signal.reason?.name === 'TimeoutError'
+    ? 'The Talus credential lookup timed out. No request was sent.'
+    : 'The Talus credential lookup was cancelled. No request was sent.');
+}
+
 function untilAborted(operation, signal) {
   return new Promise((resolve, reject) => {
     const cancel = () => {
       signal.removeEventListener('abort', cancel);
-      reject(new Error('The Talus request was cancelled or timed out.'));
+      reject(credentialAbort(signal));
     };
     Promise.resolve(operation).then(value => {
       signal.removeEventListener('abort', cancel); resolve(value);
@@ -68,18 +75,17 @@ export async function apply(ctx, config) {
   }
 
   async function resolveConfig({ signal = lifetime.signal } = {}) {
-    signal.throwIfAborted();
+    if (signal.aborted) throw credentialAbort(signal);
     const rawUrl = config.url.get().trim();
     if (!rawUrl) throw new Error('Configure the Talus HTTPS URL and API key in Plugins → Talus.');
     const url = validateBaseUrl(rawUrl).toString().replace(/\/+$/, '');
     let hit;
     try { hit = await untilAborted(ctx.credentials.resolve(credentialReference(url)), signal); }
     catch {
-      throw new Error(signal.aborted
-        ? 'The Talus request was cancelled or timed out.'
-        : 'The Talus credential store could not be read. Check the host credential configuration.');
+      if (signal.aborted) throw credentialAbort(signal);
+      throw new Error('The Talus credential store could not be read. Check the host credential configuration.');
     }
-    signal.throwIfAborted();
+    if (signal.aborted) throw credentialAbort(signal);
     if (!hit?.value || fromEnvironment(hit.source)) throw new Error('Enter the API key for this Talus address in Plugins → Talus. Legacy configuration and environment keys are no longer used.');
     return { url, apiKey: hit.value };
   }
@@ -102,19 +108,20 @@ export async function apply(ctx, config) {
     name: 'talus_request',
     // The configured HTTPS destination is independent of DSH's selected shell host.
     host: 'independent',
-    description: 'Call the configured Talus management API over HTTPS using host-held credentials. Use relative /api/v1 paths. Returns bounded JSON/text; use the bundled broker helper in the shell for binary files or responses over 1 MiB. Talus permissions and operation confirmation requirements still apply.',
+    description: 'Call a relative Talus /api/v1 path over HTTPS using host-held credentials. For SSH check exec.outcome, exit_code and truncation even on HTTP 200. Inspect remote state before retrying uncertain commands. Use the bundled helper for files, resumable uploads and large results. Talus permissions and confirmation rules apply.',
     parameters: {
       path: { type: 'string', required: true, description: 'Relative /api/v1/... path, optionally including a query string.' },
       method: { type: 'string', enum: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] },
       json: { type: 'json', description: 'Optional JSON body; never put authentication credentials here.' },
       headers: { type: 'object', additionalProperties: true, description: 'Optional string headers, such as Range or X-Upload-Token. Authentication, host, and transport headers are reserved.' },
-      timeout_ms: { type: 'integer', description: 'Deadline including body reads; default 30000, maximum 300000 milliseconds.' },
+      timeout_ms: { type: 'integer', description: 'Transport deadline in ms, maximum 300000. Default 30000 with extra time for the Exec timeout and cleanup.' },
     },
     output: {
       schema: {
         type: 'object', additionalProperties: false,
         properties: {
           status: { type: 'integer', required: true },
+          exec: { type: 'object', additionalProperties: true },
           headers: { type: 'object', additionalProperties: true, required: true },
           body: { type: 'string', required: true },
         },
@@ -122,7 +129,7 @@ export async function apply(ctx, config) {
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
     },
     async execute(args, exec) {
-      const timeoutMs = args.timeout_ms ?? 30_000;
+      const timeoutMs = requestTimeout(args.method, args.path, args.json, args.timeout_ms);
       if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000) {
         throw new Error('The request timeout must be between 1 and 300000 milliseconds.');
       }

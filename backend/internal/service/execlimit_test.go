@@ -101,3 +101,27 @@ func TestExecExactLimitIsNotTruncated(t *testing.T) {
 		t.Fatalf("an exact-limit stream must not be truncated: %+v", result)
 	}
 }
+
+func TestExecRequestStreamLimitIsLocalAndCannotRaiseServerLimits(t *testing.T) {
+	address, hostKey := startExecSSHServer(t, func(_ string, ch ssh.Channel, _ <-chan struct{}) {
+		_, _ = ch.Write(bytes.Repeat([]byte("o"), 900))
+		_, _ = ch.Stderr().Write(bytes.Repeat([]byte("e"), 900))
+		_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{28}))
+		_ = ch.Close()
+	})
+	pool := newTestPool(t)
+	seedPool(t, pool, 1, dialTestSSH(t, address, hostKey))
+	svc := NewSSHService(pool, staticServerSource{}, nil, time.Second, time.Second)
+	svc.SetOutputLimits(1200, 600)
+	for _, tc := range []struct{ requested, want int64 }{{37, 37}, {0, 600}, {4000, 600}} {
+		result, err := svc.ExecWithStreamLimit(context.Background(), 1, "emit", 5*time.Second, tc.requested)
+		if err != nil {
+			t.Fatalf("limit %d: %v", tc.requested, err)
+		}
+		if result.ExitCode != 28 || !result.OutputTruncated || !result.StdoutTruncated || !result.StderrTruncated ||
+			result.StdoutRetained != tc.want || result.StderrRetained != tc.want ||
+			result.StdoutDiscarded != 900-tc.want || result.StderrDiscarded != 900-tc.want {
+			t.Fatalf("limit %d: unexpected result %+v", tc.requested, result)
+		}
+	}
+}

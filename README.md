@@ -292,6 +292,14 @@ SFTP transfers have a 10-minute total budget and a 30-second HTTP read/write idl
 deadline. Allow file bodies of at least 64 MiB and disable response buffering for
 SFTP file and ZIP downloads.
 
+The optional JSON field `output_stream_limit` on `POST /api/v1/servers/{id}/exec`
+lowers the number of bytes retained from each of stdout and stderr for one
+command. Omit it or use zero for the server defaults. Negative values are
+invalid. Both administrator limits still apply. The Hub drains the streams and
+reports discarded bytes, truncation flags and `data.exit_code`. HTTP 200 may
+carry a nonzero exit code. After a timeout or disconnect, check remote state
+before running the command again.
+
 Buffered responses must be disabled for `/api/v1/services/*/relay` so streamed
 bodies are forwarded incrementally. Enable WebSocket upgrades for terminal
 routes and configure their idle timeout for the intended interactive session

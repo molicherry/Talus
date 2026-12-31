@@ -54,9 +54,15 @@ node ./plugins/codex/server.mjs configure https://talus.example.com
 
 - `talus_request` 接受 `/api/v1/servers` 这类相对路径，返回 HTTP 状态、过滤后的响应头
   和文本正文。请求和响应正文各限 1 MiB。强制校验 TLS 证书，拒绝重定向。
+- 执行 SSH 命令时，即便 HTTP 200 也要检查 `exec.outcome`、`exec.exit_code` 和截断标记。
+  工具会请求支持该参数的 Hub 每路最多保留 64 KiB。传输超时最多 300000 毫秒，默认
+  在上限允许时为 SSH 预算额外预留 5 秒，显式指定的超时优先。超时后先核对远端状态。
 - `talus_transfer_setup` 按需启动本地代理，只返回助手和私有描述文件的路径。
   二进制传输上限为 64 MiB，执行助手的 shell 须能访问同一台机器上的本地套接字。
   路径随 MCP 进程退出而失效，请保密描述文件。
+  长输出可用助手的 `--output` 保存。SFTP 上传可用
+  [`--upload-state FILE`](skills/talus/references/files.md#resume-an-upload) 断点续传。
+  妥善保管该文件，中断后复用它即可先核对已确认的偏移量，再发送后续数据。
 - 每次请求都会读取 `~/.config/talus/codex.json`，更换密钥时重新运行 `configure` 即可。
   文件以明文存储，Unix 权限为 `0600`，路径中不能包含符号链接。Windows 请限制继承的 ACL。
   同用户进程可能读取该文件，需要更强隔离时应使用专用账户并限制目录访问。

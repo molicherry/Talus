@@ -65,10 +65,19 @@ tools work independently if hooks are unavailable or left untrusted.
 - `talus_request` accepts a relative path such as `/api/v1/servers` and returns
   HTTP status, filtered headers and a text body. The request and response
   limits are 1 MiB each. TLS verification is required. Redirects are refused.
+- For SSH commands, inspect `exec.outcome`, `exec.exit_code` and truncation flags
+  even on HTTP 200. The tool asks compatible Hubs for at most 64 KiB per stream.
+  The default transport deadline allows five seconds beyond the SSH budget when
+  possible, up to 300000 ms. Explicit deadlines win. After a timeout check remote
+  state before retrying.
 - `talus_transfer_setup` starts a local broker on demand and returns the paths
   to the helper and its private descriptor. Binary transfers up to 64 MiB need
   a shell that can access the same local socket. The paths expire when the MCP
   process exits. Keep the descriptor private.
+  Use the helper's `--output` for larger results and
+  [`--upload-state FILE`](skills/talus/references/files.md#resume-an-upload)
+  for resumable SFTP transfers. Keep that file private and reuse it after a
+  disconnect to check the confirmed offset before sending more bytes.
 - The plugin reads `~/.config/talus/codex.json` for each request. Rerun
   `configure` to change credentials. This file is plaintext, owner-only on
   Unix (`0600`), with no symlinks in its path. On Windows restrict the inherited

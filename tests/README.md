@@ -99,6 +99,9 @@ test CA. It also runs the portable
 skill's `node --test tests/talus-private-client.test.mjs` suite (the optional
 `talus-private-client` integration run), covering private IPC, TLS enforcement,
 bounded transfers, cancellation and scoped, size-limited directory snapshots.
+It also checks command exits and truncation independently of HTTP status,
+interrupts, Hub and credential changes, and recovery after a partial upload or
+lost completion response.
 These tests additionally require `openssl`.
 The same job installs the pinned official DSH CLI and pnpm in a separate scratch
 directory and runs `node scripts/install-smoke.mjs` in `plugins/dsh` with those

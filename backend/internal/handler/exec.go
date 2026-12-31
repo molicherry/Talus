@@ -16,8 +16,9 @@ import (
 
 // execRequest is the JSON body for command execution.
 type execRequest struct {
-	Command string `json:"command"`
-	Timeout int    `json:"timeout"`
+	Command           string `json:"command"`
+	Timeout           int    `json:"timeout"`
+	OutputStreamLimit int64  `json:"output_stream_limit"`
 }
 
 // ExecOptions configures the timeout resolution for the Exec route. The
@@ -71,7 +72,7 @@ func (h *ExecHandler) Execute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req execRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.OutputStreamLimit < 0 {
 		server.WriteError(w, r, server.NewAppError(http.StatusBadRequest, server.ReasonInvalidRequest))
 		return
 	}
@@ -98,7 +99,7 @@ func (h *ExecHandler) Execute(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithDeadlineCause(r.Context(), started.Add(time.Duration(timeout)*time.Second), server.ErrSSHTimeout)
 	defer cancel()
-	result, err := h.sshSvc.Exec(ctx, id, req.Command, time.Duration(timeout)*time.Second)
+	result, err := h.sshSvc.ExecWithStreamLimit(ctx, id, req.Command, time.Duration(timeout)*time.Second, req.OutputStreamLimit)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			op.SetResult("cancelled", "client_cancelled")

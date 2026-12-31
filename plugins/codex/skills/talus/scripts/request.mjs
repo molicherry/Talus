@@ -1,41 +1,39 @@
 #!/usr/bin/env node
 // This client talks only to a local Talus broker. It never reads a Talus key.
-import http from 'node:http';
 import { constants } from 'node:fs';
 import { open, lstat, rename, rm, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { execSummary, isExec, requestTimeout, textExecBody, UNKNOWN_EXEC } from './exec.mjs';
+import { ClientError, collect, exchange, redact } from './ipc.mjs';
+import { upload } from './upload.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_STDOUT_BYTES = 1024 * 1024;
-const MAX_ERROR_BYTES = 8192;
 const MAX_DESCRIPTOR_BYTES = 16384;
 const FORBIDDEN_HEADERS = new Set([
   'authorization', 'proxy-authorization', 'x-api-key', 'cookie', 'host', 'connection',
   'proxy-connection', 'content-length', 'transfer-encoding', 'trailer', 'te',
   'upgrade', 'expect',
 ]);
-const HIDDEN_RESPONSE_HEADERS = new Set(['authorization', 'proxy-authorization', 'set-cookie', 'x-api-key']);
-
-class ClientError extends Error {
-  constructor(message, exitCode = 1) { super(message); this.exitCode = exitCode; }
-}
+const HIDDEN_RESPONSE_HEADERS = new Set(['authorization', 'proxy-authorization', 'set-cookie', 'x-api-key', 'x-upload-token']);
 
 function argumentsFor(argv) {
   const options = {
     broker: process.env.TALUS_BROKER || process.env.DSH_TALUS_BROKER,
-    method: 'GET', headers: [], query: [], timeoutMs: 30000,
+    method: 'GET', headers: [], query: [],
   };
   const names = {
     '--broker': 'broker', '--method': 'method', '--path': 'path', '--json': 'json',
     '--json-file': 'jsonFile', '--data-file': 'dataFile', '--output': 'output',
-    '--headers-output': 'headersOutput', '--timeout-ms': 'timeoutMs',
+    '--headers-output': 'headersOutput', '--timeout-ms': 'timeoutMs', '--upload-state': 'uploadState',
   };
   const seen = new Set();
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
     if (argument === '--help' || argument === '-h') { options.help = true; continue; }
+    if (argument === '--check-exit' && !options.checkExit) { options.checkExit = true; continue; }
     if (argument === '--header' || argument === '--query') {
       if (argv[index + 1] === undefined || argv[index + 1].startsWith('--')) throw new ClientError('An option is missing its value.');
       options[argument === '--header' ? 'headers' : 'query'].push(argv[++index]);
@@ -51,8 +49,11 @@ function argumentsFor(argv) {
   if (!options.path) throw new ClientError('Use --path with a relative /api/v1/ API path.');
   if (!/^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(options.method)) throw new ClientError('The HTTP method is unsupported; use an uppercase method.');
   if ([options.json, options.jsonFile, options.dataFile].filter(value => value !== undefined).length > 1) throw new ClientError('--json, --json-file and --data-file are mutually exclusive.');
-  if (!/^\d+$/.test(String(options.timeoutMs)) || Number(options.timeoutMs) < 1 || Number(options.timeoutMs) > 300000) throw new ClientError('--timeout-ms must be an integer from 1 to 300000.');
-  options.timeoutMs = Number(options.timeoutMs);
+  if (options.timeoutMs !== undefined) {
+    if (!/^\d+$/.test(options.timeoutMs) || Number(options.timeoutMs) < 1 || Number(options.timeoutMs) > 300000) throw new ClientError('--timeout-ms must be an integer from 1 to 300000.');
+    options.timeoutMs = Number(options.timeoutMs);
+  }
+  if (options.checkExit && !isExec(options.method, options.path)) throw new ClientError('--check-exit requires POST /api/v1/servers/ID/exec.');
   return options;
 }
 
@@ -81,7 +82,7 @@ async function regularFile(filename, { privateFile = false, maxBytes = MAX_BODY_
     const info = await handle.stat();
     if (!info.isFile() || info.dev !== before.dev || info.ino !== before.ino) throw new ClientError('The input file changed while it was opened.');
     if (privateFile && process.platform !== 'win32') {
-      if ((info.mode & 0o077) !== 0 || (typeof process.getuid === 'function' && info.uid !== process.getuid())) throw new ClientError('The broker descriptor must be owned by this user and have owner-only permissions.');
+      if ((info.mode & 0o077) !== 0 || (typeof process.getuid === 'function' && info.uid !== process.getuid())) throw new ClientError('The broker descriptor or upload state must be owned by this user and have owner-only permissions.');
     }
     if (info.size > maxBytes) throw new ClientError('An input exceeds the supported size limit.');
     const chunks = []; let size = 0;
@@ -174,103 +175,101 @@ async function atomicWrite(filename, write) {
   }
 }
 
-async function collect(response, limit) {
-  const chunks = []; let size = 0;
-  for await (const chunk of response) {
-    size += chunk.length;
-    if (size > limit) { response.destroy(); throw new ClientError('The response exceeds the safe output limit.'); }
-    chunks.push(chunk);
+async function receive(options, local, exec, response, status) {
+  let summary;
+  if (options.output) {
+    await atomicWrite(options.output, async handle => {
+      if (options.checkExit) {
+        const bytes = await collect(response, MAX_BODY_BYTES);
+        summary = execSummary(status, bytes.toString('utf8'));
+        await handle.writeFile(bytes);
+        return;
+      }
+      let size = 0;
+      for await (const chunk of response) {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) throw new ClientError('The download exceeds the 64 MiB limit.');
+        await handle.writeFile(chunk);
+      }
+      if (!response.complete) throw new ClientError('The broker response ended before completion.');
+    });
+  } else {
+    const type = String(response.headers['content-type'] || '').toLowerCase();
+    if (options.method !== 'HEAD' && status !== 204 && status !== 205 &&
+        type && !type.startsWith('text/') && !/(?:json|xml)(?:;|$)/.test(type)) throw new ClientError('Binary responses require --output FILE.');
+    const bytes = await collect(response, MAX_STDOUT_BYTES, 'The response exceeds the 1 MiB stdout limit. Use --output FILE for large results.');
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch { throw new ClientError('Binary responses require --output FILE.'); }
+    if (text.includes('\0')) throw new ClientError('Binary responses require --output FILE.');
+    text = redact(text, local.token);
+    if (exec) summary = execSummary(status, text);
+    process.stdout.write(text);
+    if (text && !text.endsWith('\n')) process.stdout.write('\n');
   }
-  if (!response.complete) throw new ClientError('The broker response ended before completion.');
-  return Buffer.concat(chunks, size);
+  if (options.headersOutput) {
+    const safe = Object.fromEntries(Object.entries(response.headers).filter(([name]) => !HIDDEN_RESPONSE_HEADERS.has(name) && !name.startsWith('x-talus-')));
+    await atomicWrite(options.headersOutput, handle => handle.writeFile(redact(JSON.stringify({ status, headers: safe }, null, 2), local.token) + '\n', 'utf8'));
+  }
+  return summary;
 }
 
-function redact(value, token) { return value.split(token).join('[redacted]'); }
-
-async function send(options) {
+async function send(options, signal) {
   const path = requestPath(options.path, options.query);
   const headers = businessHeaders(options.headers);
   const local = await descriptor(options.broker);
   const descriptorPath = resolve(options.broker);
-  for (const output of [options.output, options.headersOutput].filter(Boolean)) {
+  for (const output of [options.output, options.headersOutput, options.uploadState].filter(Boolean)) {
     if (resolve(output) === descriptorPath || resolve(output) === resolve(local.socketPath)) throw new ClientError('An output cannot replace the broker descriptor or socket.');
     await destination(output);
   }
   if (options.output && options.headersOutput && resolve(options.output) === resolve(options.headersOutput)) throw new ClientError('The body and headers need separate output files.');
-  let body;
+  if (options.uploadState !== undefined) {
+    if (options.dataFile && resolve(options.uploadState) === resolve(options.dataFile)) throw new ClientError('Upload state and input must be different files.');
+    return upload(options, path, headers, local, signal, regularFile);
+  }
+  const exec = isExec(options.method, path);
+  let body, json;
   if (options.dataFile) body = await regularFile(options.dataFile);
   if (options.json !== undefined || options.jsonFile !== undefined) {
     const text = options.jsonFile ? (await regularFile(options.jsonFile)).toString('utf8') : options.json;
-    try { body = Buffer.from(JSON.stringify(JSON.parse(text))); }
+    try { json = JSON.parse(text); }
     catch { throw new ClientError('The JSON request body is invalid.'); }
+    if (exec && !options.output) json = textExecBody(json);
+    body = Buffer.from(JSON.stringify(json));
     headers['content-type'] ??= 'application/json';
   }
   if (body && body.length > MAX_BODY_BYTES) throw new ClientError('The request exceeds the 64 MiB limit.');
   if (body?.length && (options.method === 'GET' || options.method === 'HEAD')) throw new ClientError('GET and HEAD requests do not accept a body.');
-  headers['x-talus-broker-token'] = local.token;
-  headers['x-talus-broker-timeout-ms'] = String(options.timeoutMs);
-  headers.host = 'localhost';
-  headers['content-length'] = String(body?.length ?? 0);
-  const controller = new AbortController();
-  let interrupted = false, expired = false, outgoing, response;
-  const interrupt = () => { interrupted = true; controller.abort(); };
-  process.once('SIGINT', interrupt);
-  const timeout = setTimeout(() => { expired = true; controller.abort(); }, options.timeoutMs);
-  timeout.unref();
+  const timeoutMs = requestTimeout(options.method, path, json, options.timeoutMs);
+  let summary;
   try {
-    response = await new Promise((accept, reject) => {
-      outgoing = http.request({ socketPath: local.socketPath, path, method: options.method, headers, agent: false, signal: controller.signal }, accept);
-      outgoing.once('error', reject);
-      outgoing.end(body);
-    });
-    const status = response.statusCode ?? 502;
-    if (status < 200 || status >= 300) {
-      let detail = '';
-      try { detail = redact((await collect(response, MAX_ERROR_BYTES)).toString('utf8'), local.token); }
-      catch { detail = 'Response details could not be read within the safe limit.'; }
-      throw new ClientError(`Talus returned HTTP ${status}${detail ? `: ${detail}` : ''}`, 2);
-    }
-    if (options.output) {
-      await atomicWrite(options.output, async handle => {
-        let size = 0;
-        for await (const chunk of response) {
-          size += chunk.length;
-          if (size > MAX_BODY_BYTES) throw new ClientError('The download exceeds the 64 MiB limit.');
-          await handle.writeFile(chunk);
-        }
-        if (!response.complete) throw new ClientError('The broker response ended before completion.');
-      });
-    } else {
-      const type = String(response.headers['content-type'] || '').toLowerCase();
-      if (options.method !== 'HEAD' && status !== 204 && status !== 205 &&
-          type && !type.startsWith('text/') && !/(?:json|xml)(?:;|$)/.test(type)) throw new ClientError('Binary responses require --output FILE.');
-      const bytes = await collect(response, MAX_STDOUT_BYTES);
-      let text;
-      try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-      catch { throw new ClientError('Binary responses require --output FILE.'); }
-      if (text.includes('\0')) throw new ClientError('Binary responses require --output FILE.');
-      text = redact(text, local.token);
-      process.stdout.write(text);
-      if (text && !text.endsWith('\n')) process.stdout.write('\n');
-    }
-    if (options.headersOutput) {
-      const safe = Object.fromEntries(Object.entries(response.headers).filter(([name]) => !HIDDEN_RESPONSE_HEADERS.has(name) && !name.startsWith('x-talus-')));
-      await atomicWrite(options.headersOutput, handle => handle.writeFile(`${redact(JSON.stringify({ status, headers: safe }, null, 2), local.token)}\n`, 'utf8'));
-    }
+    summary = await exchange({ local, method: options.method, path, headers, body, timeoutMs, signal },
+      (response, status) => receive(options, local, exec, response, status));
   } catch (error) {
-    if (interrupted) throw new ClientError('The broker request was cancelled.', 130);
-    if (expired) throw new ClientError('The broker request timed out.', 124);
-    if (error instanceof ClientError) throw error;
-    throw new ClientError('The local broker request failed. Check that the Talus integration is running.');
-  } finally {
-    clearTimeout(timeout); process.removeListener('SIGINT', interrupt);
-    response?.destroy(); outgoing?.destroy();
+    if (error instanceof ClientError && (error.status === undefined || error.status >= 500 || [408, 499].includes(error.status))) {
+      if (exec) throw new ClientError(error.message + ' ' + UNKNOWN_EXEC, error.exitCode);
+      if (options.method === 'POST' && /^\/api\/v1\/servers\/\d+\/sftp\/upload(?:\?|$)/.test(path)) {
+        throw new ClientError(error.message + ' Check the destination first. For a new transfer use --upload-state FILE.', error.exitCode);
+      }
+    }
+    throw error;
+  }
+  if (summary?.output_truncated) {
+    process.stderr.write('talus: Output truncated. stdout_truncated=' + summary.stdout_truncated +
+      ' stderr_truncated=' + summary.stderr_truncated + '.\n');
+  }
+  if (summary?.outcome === 'failed' || summary?.outcome === 'unknown') {
+    const message = summary.guidance ?? ('Remote command failed with exit_code=' + summary.exit_code + '.');
+    if (options.checkExit) throw new ClientError(message, summary.outcome === 'failed' ? 3 : 1);
+    process.stderr.write('talus: ' + message + '\n');
   }
 }
 
 const HELP = `Usage:
   node request.mjs --broker FILE --method GET --path /api/v1/servers
-  node request.mjs --method POST --path /api/v1/servers/7/exec --json-file request.json
+  node request.mjs --method POST --path /api/v1/servers/7/exec --json-file request.json --check-exit
+  node request.mjs --method POST --path /api/v1/servers/7/sftp/upload --query path=/tmp/data.bin --data-file data.bin --upload-state PRIVATE_FILE
 
 Options:
   --broker FILE             Private local broker descriptor (or TALUS_BROKER).
@@ -281,18 +280,30 @@ Options:
   --json JSON              JSON body, or use --json-file FILE / --data-file FILE.
   --output FILE            Atomic binary/text download, up to 64 MiB.
   --headers-output FILE    Save filtered response headers privately.
-  --timeout-ms NUMBER      Entire exchange timeout, 1–300000 ms (default 30000).
+  --check-exit             Exec only. Exit 3 on remote failure, 1 on missing exit status.
+  --upload-state FILE      Start/resume an SFTP upload using private state.
+                           POST /api/v1/servers/ID/sftp/uploads/status to check,
+                           DELETE /api/v1/servers/ID/sftp/uploads to discard.
+  --timeout-ms NUMBER      Per-exchange deadline, 1–300000 ms. Default 30000,
+                           extended for Exec. Resumable upload default 120000.
 
 This client never receives a Talus API key or a remote URL. A running local
 broker owns HTTPS authentication. DSH_TALUS_BROKER is also accepted as a
-descriptor-path fallback. Redirects and retries are never performed.
+descriptor-path fallback. No redirects or automatic command retries.
+On uncertain upload writes, the helper checks status before continuing.
 `;
 
 export async function runCLI(argv = process.argv.slice(2)) {
   try {
     const options = argumentsFor(argv);
     if (options.help) process.stdout.write(HELP);
-    else await send(options);
+    else {
+      const controller = new AbortController();
+      const interrupt = () => controller.abort();
+      process.once('SIGINT', interrupt);
+      try { await send(options, controller.signal); }
+      finally { process.removeListener('SIGINT', interrupt); }
+    }
     return 0;
   } catch (error) {
     process.stderr.write(`talus: ${error instanceof ClientError ? error.message : 'The local operation failed without exposing its private descriptor.'}\n`);

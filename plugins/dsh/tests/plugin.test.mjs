@@ -202,6 +202,11 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
           : [{ id: 7, name: directoryName, host: '10.0.0.4' }];
         response.writeHead(!services && serviceOnly ? 403 : 200, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ data }));
+      } else if (request.url.endsWith('/exec')) {
+        response.setHeader('Content-Type', 'application/json');
+        response.end(JSON.stringify({ data: { exit_code: 56, stdout_truncated: true } }));
+      } else if (request.url.endsWith('/stall')) {
+        response.write('pending');
       } else if (request.url.endsWith('/redirect')) {
         response.writeHead(302, { location: `https://127.0.0.1:${server.address().port}/leaked` });
         response.end();
@@ -291,6 +296,18 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
     assert.deepEqual(JSON.parse(result.body), { data: [{ id: 7 }] });
     assert.deepEqual(requests.at(-1), { path: '/first/api/v1/servers', key: 'first-native-private-key' });
     assert.ok(!JSON.stringify(result).includes('first-native-private-key'));
+    await t.test('DSH distinguishes an SSH exit, a host deadline and caller cancellation', async () => {
+      const failed = await execute({ method: 'POST', path: '/api/v1/servers/7/exec', json: { command: 'fixture' } });
+      assert.equal(failed.status, 200);
+      assert.equal(failed.exec.outcome, 'failed');
+      assert.equal(failed.exec.exit_code, 56);
+      assert.equal(failed.exec.output_truncated, true);
+      await assert.rejects(execute({ path: '/api/v1/stall', timeout_ms: 80 }), /timed out/);
+      const controller = new AbortController();
+      const pending = execute({ path: '/api/v1/stall' }, controller.signal);
+      setTimeout(() => controller.abort(), 50);
+      await assert.rejects(pending, /cancelled/);
+    });
     const env = ctx.shellEnv.collect({});
     assert.deepEqual(Object.keys(env).filter(name => name.startsWith('DSH_TALUS_')).sort(),
       ['DSH_TALUS_BROKER', 'DSH_TALUS_HELPER']);
@@ -430,7 +447,7 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
       let watchdog;
       try {
         await Promise.race([
-          assert.rejects(pending, /cancelled|timed out|abort/i),
+          assert.rejects(pending, cancellation === 'caller' ? /cancelled/ : /timed out/),
           new Promise((_, reject) => {
             watchdog = setTimeout(() => reject(new Error('credential resolution did not stop within its cancellation budget')), 2000);
           }),

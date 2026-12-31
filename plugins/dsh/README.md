@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-`dsh-plugin-talus` 0.3.0 bundles the [Talus skill](skills/talus/SKILL.md) for
+`dsh-plugin-talus` 0.3.1 bundles the [Talus skill](skills/talus/SKILL.md) for
 DeepSeek Harness (dsh), with a host request tool and credential broker. It supports
 server management, SSH execution, monitoring, SFTP, and service relay. The complete
 skill, helpers, and references are included; installation does not require the
@@ -64,8 +64,13 @@ in the workspace, or export it to the model's shell.
 
 The model uses `talus_request` with a required `path` and optional `method`,
 `json`, `headers`, and `timeout_ms`. It returns `status`, `headers`, and a string
-`body`; text/JSON request and response bodies are limited to 1 MiB. The deadline
-defaults to 30000 ms and can be set up to 300000 ms. The host obtains the saved
+`body`. Text/JSON request and response bodies are limited to 1 MiB. The transport
+deadline normally defaults to 30000 ms and can be set up to 300000 ms. For Exec
+it allows five seconds beyond the requested SSH budget where possible.
+An explicit deadline wins. Check `exec.outcome`, `exec.exit_code` and truncation
+flags even on HTTP 200. The tool asks compatible Hubs to retain at most 64 KiB
+per stream. Use the helper with `--output` for larger responses.
+The host obtains the saved
 key and adds the existing `X-API-Key` header only to the configured HTTPS
 destination. TLS protects the header in transit; redirects are not followed.
 The Talus backend authentication protocol stays the same.
@@ -79,6 +84,11 @@ on inherited Windows ACLs; the plugin does not set or verify a dedicated pipe
 ACL. Restrict the account and temporary directory to trusted users. Shell tools receive only
 `DSH_TALUS_BROKER` and `DSH_TALUS_HELPER` paths, never an injected API key. The
 skill maps these paths to `TALUS_BROKER` and `TALUS_REQUEST` for each shell call.
+
+For long transfers use [resumable uploads](skills/talus/references/files.md#resume-an-upload)
+with `--upload-state FILE`. Keep that local file private. The helper checks
+the Hub's offset before resuming and reports success after SHA-256 verification
+and publication. It never retries an SSH command automatically.
 
 ## Automatic name lookup
 
@@ -169,11 +179,11 @@ npm pack
 
 `npm test` checks the plugin; it does not validate your deployed Talus instance.
 `npm pack`
-creates `dsh-plugin-talus-0.3.0.tgz`; this package has not been published to npm.
+creates `dsh-plugin-talus-0.3.1.tgz`; this package has not been published to npm.
 Install the archive directly (replace the example with its absolute path):
 
 ```bash
-dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.3.0.tgz
+dsh plugin --profile web add /absolute/path/dsh-plugin-talus-0.3.1.tgz
 ```
 
 The archive installation installs its runtime dependencies. You can also extract
