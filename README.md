@@ -87,6 +87,24 @@ The dashboard is at **<http://localhost:8080>**.
 
 For a fresh database, open `/setup` and enter the independent `BOOTSTRAP_TOKEN`, a username and a password of at least 8 characters. Ordinary login never creates an account. An empty or missing bootstrap token disables initialization; existing accounts still log in normally. With an empty database, startup warns explicitly and `/setup` shows how to configure `BOOTSTRAP_TOKEN` instead of an unusable form. `GET /api/v1/auth/setup` reports both `needed` and `bootstrap_enabled`. Setup discovery/submission have an independent 30 requests/IP/minute budget, unaffected by the login quota. Remove `BOOTSTRAP_TOKEN` from the deployment after setup and restart the Hub. Never reuse `JWT_SECRET` or `VPSMANAGER_MASTER_KEY` as that token, or send it in a URL.
 
+### Navigate the console
+
+Use the panel button in the header to collapse or expand the desktop sidebar.
+Your browser remembers the layout. Open terminals resize without reconnecting,
+and unsaved forms keep their contents. On narrow screens, the menu button opens
+a navigation drawer. The switch to the drawer follows your browser's default font size.
+
+**Go to page** or **Ctrl+K** (**⌘K** on Mac)
+searches the pages available to your account. Select with the arrow keys and
+Enter. Editors and the remote terminal keep their own shortcuts. Page and
+drawer animations respect your system’s reduced motion setting.
+
+In **Dashboard**, select a status count to filter the cards. **Other** groups
+checks in progress and unknown states. Select the same filter again or choose
+the total to show all states. Search by name or host on the dashboard and the
+server list. Filters apply locally and stay active across automatic refreshes.
+The terminal shortcut on each card opens that server’s session.
+
 ### 4. Add a Server
 
 1. Go to **Credentials** → **Add Credential** and save the SSH username and password or private key.
@@ -331,7 +349,7 @@ credentials, and a usage guide in **Services**.
 
 Expose Talus at an HTTPS URL reachable from the broker host, with a certificate
 trusted by that host. Existing HTTP deployments need TLS, for example at a
-reverse proxy, before using this skill or the dsh plugin. The broker does not
+reverse proxy, before using this skill or either plugin. The broker does not
 follow redirects or disable certificate verification. The AI runtime must be
 able to reach the local broker socket; a remote/cloud worker needs a broker
 in its execution environment, not a socket on your computer.
@@ -357,8 +375,8 @@ No server restriction means access to all servers. Some operations, including
 credential/service creation and host-key confirmation, still require the Web UI;
 see the [skill's permission rules](skills/talus/SKILL.md#authentication-and-permissions).
 
-Give this API key only to the host broker configuration or the dsh plugin
-credential form. It is separate from the administrator password, SSH
+Give this API key only to the host broker configuration, the Codex
+plugin’s hidden prompt or the dsh credential form. It is separate from the administrator password, SSH
 credentials, and the Hub's `JWT_SECRET`. Do not paste it into an AI conversation.
 
 Administrators can edit an existing key in **API Keys → Edit permissions**. The original key stays valid; scopes and server access are updated in place. Key management (including list, create, delete and reveal) now requires an administrator JWT. API keys cannot modify themselves.
@@ -370,6 +388,10 @@ Administrators can edit an existing key in **API Keys → Edit permissions**. Th
 Upgrades preserve explicit legacy policies and hash-only keys without reissuing secrets. A database with no scopes column receives a fixed read/exec/terminal/metrics/credential/service-read baseline. Existing null/empty scopes are not filled, and removed server IDs do not become unrestricted access. The historical automatic `services:read` grant is retired: keys lacking that scope keep their current policy, even when an old migration marker is missing. Startup reports IDs to review; grant the scope explicitly if needed. Stop the old Hub and retain the database/master key before upgrading. Do not roll back to a binary that regrants scopes or lacks terminal revocation.
 
 ### 3. Install the complete skill
+
+For Codex or DeepSeek Harness, use the corresponding plugin below. Each
+includes the skill and host tools. Install the standalone skill only for other
+clients to avoid duplicate entries.
 
 Obtain `skills/talus/` from this repository or its downloaded source archive.
 Install the entire directory using your AI tool's skill-loading mechanism:
@@ -391,10 +413,31 @@ Keep all supporting scripts and references. The installed skill needs Node.js
 or start a new session after installation. Keep host credentials outside this
 directory when replacing it for an update.
 
+#### Codex
+
+The [local Codex plugin](plugins/codex/README.md) includes the complete skill
+and a stdio MCP server. With Node.js 24+ and a Codex CLI supporting local
+marketplaces, run from the repository root in a trusted terminal. Replace
+the example with your Talus HTTPS base URL.
+
+```bash
+codex plugin marketplace add .
+codex plugin add talus@talus-plugins
+node ./plugins/codex/server.mjs configure https://talus.example.com
+```
+
+Enter the key at the hidden prompt, then open a new Codex session. Use
+`talus:talus` with `talus_request` for API calls and `talus_transfer_setup`
+for binary transfers. You can skip the standalone broker setup in step 4.
+For [automatic name lookup](plugins/codex/README.md#optional-automatic-name-lookup)
+in local sessions, review both Talus hooks in `/hooks` or **Settings → Hooks**.
+Trusting them shares permitted server and service names with the model in
+every eligible conversation.
+
 #### DeepSeek Harness (dsh)
 
 The [Talus plugin for DeepSeek Harness](plugins/dsh/README.md) includes its own
-host broker. With Node.js 24.9.0+ and DSH 0.2.2-rc.1, run from the repository root:
+host broker. With Node.js `^24.22.3 || >=26.13.1` and DSH 0.4.0-rc.2, run from the repository root:
 
 ```bash
 npm ci --ignore-scripts --prefix ./plugins/dsh
@@ -409,7 +452,9 @@ save the HTTPS URL and API key. The key is held by dsh's credentials service;
 the model uses `talus_request`, while binary transfers use the bundled helper.
 Saved settings apply to later requests without reinstalling or restarting.
 No manual broker startup is required for dsh. Its plugin API is in preview;
-the package declares compatibility with `~0.2.2-rc.1`.
+the package declares compatibility with `~0.4.0-rc.2`.
+The plugin [shares allowed server and service names](plugins/dsh/README.md#automatic-name-lookup)
+with the model by default. You can disable this in **Plugins → Talus**.
 
 ### 4. Configure the host broker for other AI tools
 
@@ -459,7 +504,7 @@ credentials, the user reruns the trusted-terminal `configure` command; subsequen
 requests read the updated file. If the broker restarts, use its new descriptor.
 
 `TALUS_URL` and `TALUS_API_KEY` remain conventions used by older external clients;
-this skill and the dsh plugin no longer read or export them. Talus's backend
+the skill and both plugins ignore them. Talus's backend
 still uses its existing API-key authentication, without a new signing protocol.
 The Hub deployment `.env` and node-facing `AGENT_HUB_URL` do not configure the
 broker. Owner-only files are not encryption or a strong same-user boundary:
@@ -480,7 +525,7 @@ node "$TALUS_REQUEST" --broker "$TALUS_BROKER" \
 
 The server listing needs `servers:read` and returns `{"data":[...]}`;
 `{"data":[]}` is valid. For a service-only key, use `/api/v1/services` with
-`services:read`. In dsh, ask the model to make the same requests with
+`services:read`. In Codex or dsh, ask the model to make the same requests with
 `talus_request`; no key or manual broker paths are needed in the prompt.
 
 Confirm the AI session has loaded `talus`, then ask:
@@ -497,6 +542,7 @@ not verify a working connection.
 | --- | --- |
 | Skill, helper, or reference missing | Install the complete `talus/` directory and load it in the current session. |
 | Broker unavailable | Have the host owner start it and supply the current descriptor path; do not inspect private credentials. |
+| Missing Codex tools or credentials | Check the [plugin installation and private setup](plugins/codex/README.md#install), then open a new session. |
 | Missing dsh credential | Fill it in **Plugins → Talus**; do not paste it into chat. |
 | dsh page cannot save credentials | Open the dsh page over HTTPS or localhost; an HTTP page on a non-loopback host is not a secure browser context. |
 | HTTP URL or TLS certificate rejected | Deploy HTTPS and correct the certificate or host trust store; never disable validation. |

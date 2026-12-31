@@ -5,6 +5,7 @@ interface StatusIndicatorProps {
   status: "online" | "offline" | "checking" | "unknown";
   showPulse?: boolean;
   showLabel?: boolean;
+  badge?: boolean;
   size?: "sm" | "md";
   className?: string;
 }
@@ -14,6 +15,13 @@ const statusColor: Record<StatusIndicatorProps["status"], string> = {
   offline: "bg-danger",
   checking: "bg-warning",
   unknown: "bg-muted-foreground/60",
+};
+
+const badgeColor = {
+  online: "bg-success-subtle text-success",
+  offline: "bg-danger-subtle text-danger",
+  checking: "bg-warning-subtle text-warning",
+  unknown: "bg-muted text-muted-foreground",
 };
 
 const pulseColor: Record<string, string> = {
@@ -34,6 +42,7 @@ export function StatusIndicator({
   status,
   showPulse,
   showLabel = false,
+  badge = false,
   size = "md",
   className,
 }: StatusIndicatorProps) {
@@ -57,7 +66,7 @@ export function StatusIndicator({
     ) : null;
 
   return (
-    <span className={cn("inline-flex items-center gap-1.5", className)} role="status">
+    <span className={cn("inline-flex items-center gap-1.5", badge ? ["rounded-full px-2.5 py-1", badgeColor[status]] : "text-muted-foreground", className)} role="status">
       {pulseOverlay ? (
         <span className={cn("relative flex", wrapperSize[size])}>
           {pulseOverlay}
@@ -67,7 +76,7 @@ export function StatusIndicator({
         dot
       )}
       {showLabel ? (
-        <span className="text-xs font-medium text-muted-foreground">{label}</span>
+        <span className="text-xs font-medium">{label}</span>
       ) : (
         <span className="sr-only">{label}</span>
       )}

@@ -20,7 +20,7 @@ function setup({ targetInitiallySet = false, setReplyLost = false, failRecheck =
   const targetRef = refFor(newAddress);
   const values = new Map(targetInitiallySet ? [[targetRef, 'existing-fixture-key']] : []);
   const calls = [];
-  let nextDescribeFails = false, mutateCount = 0;
+  let nextDescribeFails = false, mutateCount = 0, lastOps;
   let snapshot = { status: 'ready', writable: true, revision: 1, value: { url: oldAddress } };
   const subscribers = new Set();
   const form = {
@@ -28,7 +28,13 @@ function setup({ targetInitiallySet = false, setReplyLost = false, failRecheck =
     getSnapshot() { return snapshot; },
     async mutate(ops, expectedRevision) {
       mutateCount++;
-      assert.equal(expectedRevision, 1);
+      lastOps = structuredClone(ops);
+      assert.equal(expectedRevision, snapshot.revision);
+      if (ops[0].path[0] === 'resourceContext') {
+        snapshot = { ...snapshot, revision: expectedRevision + 1, value: { ...snapshot.value, resourceContext: ops[0].value } };
+        for (const listener of subscribers) listener();
+        return true;
+      }
       assert.equal(ops[0].value, newAddress);
       snapshot = { ...snapshot, revision: 2, value: { url: 'https://concurrent.example.test' } };
       for (const listener of subscribers) listener();
@@ -59,7 +65,8 @@ function setup({ targetInitiallySet = false, setReplyLost = false, failRecheck =
       register(options, view) { component = view; props = { ...options.inject(), t: key => key }; },
     },
   });
-  return { component, props, targetRef, values, calls, newAddress, get mutateCount() { return mutateCount; } };
+  return { component, props, targetRef, values, calls, newAddress,
+    get mutateCount() { return mutateCount; }, get lastOps() { return lastOps; } };
 }
 
 async function mount(s) {
@@ -77,16 +84,45 @@ async function submit(renderer) {
   await act(async () => { await renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }); });
 }
 
+test('the model directory preference can be changed without a saved key', async () => {
+  const s = setup(); const renderer = await mount(s);
+  const toggle = () => input(renderer, 'talus-resource-context').props;
+  const change = checked => act(async () => toggle().onChange({ target: { checked } }));
+  try {
+    assert.equal(toggle().checked, true);
+    await change(false);
+    await submit(renderer);
+    assert.deepEqual(s.lastOps, [{ op: 'set', path: ['resourceContext'], value: false }]);
+    assert.ok(visible(renderer, 'saved'));
+    assert.equal(toggle().checked, false);
+    await change(true);
+    const discard = renderer.root.findAllByType('button').find(node => node.children.includes('reload'));
+    await act(async () => discard.props.onClick());
+    assert.equal(toggle().checked, false);
+    await change(true);
+    await submit(renderer);
+    assert.deepEqual(s.lastOps, [{ op: 'set', path: ['resourceContext'], value: true }]);
+    assert.equal(toggle().checked, true);
+    assert.ok(s.calls.every(method => method === 'describe'));
+  } finally { await act(async () => renderer.unmount()); }
+});
+
 test('credential changes are reported accurately after a conflicting URL save', async t => {
   await t.test('a saved target key is disclosed as configured and the draft is preserved', async () => {
     const s = setup(); const renderer = await mount(s);
     try {
       await editAddress(renderer, s.newAddress);
       await act(async () => { input(renderer, 'talus-api-key').props.onChange({ target: { value: 'draft-fixture-key' } }); });
+      await act(async () => input(renderer, 'talus-resource-context').props.onChange({ target: { checked: false } }));
       const before = s.calls.filter(x => x === 'describe').length;
       await submit(renderer);
       assert.equal(s.values.get(s.targetRef), 'draft-fixture-key');
       assert.equal(s.mutateCount, 1);
+      assert.deepEqual(s.lastOps, [
+        { op: 'set', path: ['url'], value: s.newAddress },
+        { op: 'set', path: ['resourceContext'], value: false },
+      ]);
+      assert.equal(input(renderer, 'talus-resource-context').props.checked, false);
       assert.ok(s.calls.filter(x => x === 'describe').length >= before + 2, 'recheck the target after conflict');
       assert.ok(visible(renderer, 'failedKeyPresent'));
       assert.equal(input(renderer, 'talus-url').props.value, s.newAddress);

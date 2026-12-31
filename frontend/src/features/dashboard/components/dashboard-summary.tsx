@@ -1,58 +1,91 @@
-import { CircleCheck, CircleOff, Server as ServerIcon } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleOff, Server as ServerIcon } from "lucide-react";
 
-import { Card } from "../../../components/ui/card";
 import { useTranslation } from "../../../i18n";
 import { cn } from "../../../lib/utils";
 import type { Server } from "../../../types/models";
 
+export type StatusFilter = "all" | "online" | "offline" | "other";
+
+const tiles = {
+  all: { label: "dashboard.summaryTotal", icon: ServerIcon, tone: "text-link", fill: "bg-primary-subtle" },
+  online: { label: "dashboard.summaryOnline", icon: CircleCheck, tone: "text-success", fill: "bg-success-subtle" },
+  offline: { label: "dashboard.summaryOffline", icon: CircleOff, tone: "text-danger", fill: "bg-danger-subtle" },
+  other: { label: "dashboard.summaryOther", icon: CircleDashed, tone: "text-muted-foreground", fill: "bg-secondary" },
+};
+
 interface DashboardSummaryProps {
   servers: Server[];
+  filter: StatusFilter;
+  onFilter: (filter: StatusFilter) => void;
 }
 
-interface SummaryTileProps {
-  label: string;
-  value: number;
-  icon: typeof ServerIcon;
-  tone?: "default" | "success" | "danger";
-}
-
-function SummaryTile({ label, value, icon: Icon, tone = "default" }: SummaryTileProps) {
-  const toneClass =
-    tone === "success" ? "text-success" : tone === "danger" ? "text-danger" : "text-foreground";
-  return (
-    <Card className="flex items-center gap-3 p-4">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-        <Icon className={cn("h-4 w-4", toneClass)} />
-      </span>
-      <div className="min-w-0">
-        <p className={cn("text-xl font-semibold tabular-nums", toneClass)}>{value}</p>
-        <p className="truncate text-xs text-muted-foreground">{label}</p>
-      </div>
-    </Card>
-  );
-}
-
-export function DashboardSummary({ servers }: DashboardSummaryProps) {
+export function DashboardSummary({ servers, filter, onFilter }: DashboardSummaryProps) {
   const { t } = useTranslation();
-  const total = servers.length;
-  const online = servers.filter((s) => (s.status ?? "unknown") === "online").length;
-  const offline = servers.filter((s) => s.status === "offline").length;
+  const counts = { all: servers.length, online: 0, offline: 0, other: 0 };
+  for (const { status } of servers) {
+    counts[status === "online" || status === "offline" ? status : "other"]++;
+  }
+  const filters: StatusFilter[] = ["all", "online", "offline"];
+  // Keep an active filter reachable even when a refresh changes its count to zero.
+  if (counts.other || filter === "other") filters.push("other");
 
   return (
-    <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
-      <SummaryTile label={t("dashboard.summaryTotal")} value={total} icon={ServerIcon} />
-      <SummaryTile
-        label={t("dashboard.summaryOnline")}
-        value={online}
-        icon={CircleCheck}
-        tone="success"
-      />
-      <SummaryTile
-        label={t("dashboard.summaryOffline")}
-        value={offline}
-        icon={CircleOff}
-        tone="danger"
-      />
+    <div
+      role="group"
+      aria-label={t("dashboard.statusFilter")}
+      className={cn(
+        "mb-6 grid gap-2 sm:gap-4",
+        filters.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3",
+      )}
+    >
+      {filters.map(key => {
+        const { label, icon: Icon, tone, fill } = tiles[key];
+        const share = counts.all ? counts[key] / counts.all : 0;
+        return (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={filter === key}
+            onClick={() => onFilter(filter === key ? "all" : key)}
+            className={cn(
+              "group flex min-w-0 flex-col items-start justify-center gap-1 rounded-xl border bg-card px-3 py-3 text-left shadow-card transition-[border-color,box-shadow,background-color] sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-4",
+              filter === key
+                ? "border-ring/60 bg-primary-subtle/60 ring-1 ring-ring/15"
+                : "border-border hover:border-border-hover hover:shadow-elevated",
+            )}
+          >
+            <span className="min-w-0">
+              <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground sm:text-sm">
+                <Icon className={cn("size-3.5 shrink-0 max-[360px]:hidden sm:hidden", tone)} />
+                {t(label)}
+              </span>
+              <span className="mt-1 flex items-baseline gap-2">
+                <span className="text-2xl leading-7 font-semibold tracking-tight tabular-nums sm:text-[28px] sm:leading-8">
+                  {counts[key]}
+                </span>
+                {key !== "all" && (
+                  <span aria-hidden="true" className={cn("hidden text-xs font-medium tabular-nums md:inline", tone)}>
+                    {Math.round(share * 100)}%
+                  </span>
+                )}
+              </span>
+            </span>
+            <span aria-hidden="true" className={cn("relative hidden size-11 shrink-0 place-items-center rounded-full sm:grid", tone, fill)}>
+              <Icon className="size-5" strokeWidth={1.8} />
+              {key !== "all" && (
+                <svg className="absolute -inset-1 size-[calc(100%+0.5rem)] -rotate-90" viewBox="0 0 40 40" fill="none">
+                  <circle cx="20" cy="20" r="18" stroke="currentColor" strokeWidth="2" opacity="0.16" />
+                  <circle
+                    cx="20" cy="20" r="18" pathLength="100" stroke="currentColor" strokeWidth="2"
+                    strokeDasharray="100" strokeDashoffset={100 * (1 - share)} strokeLinecap={share ? "round" : "butt"}
+                    className="motion-safe:transition-[stroke-dashoffset] motion-safe:duration-300"
+                  />
+                </svg>
+              )}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

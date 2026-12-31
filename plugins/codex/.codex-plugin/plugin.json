@@ -1,0 +1,36 @@
+{
+  "name": "talus",
+  "version": "0.2.0",
+  "description": "Manage servers, monitoring, SFTP files and registered services through a scoped Talus HTTPS connection.",
+  "homepage": "https://github.com/molicherry/Talus/tree/main/plugins/codex",
+  "repository": "https://github.com/molicherry/Talus",
+  "license": "MIT",
+  "keywords": [
+    "talus",
+    "monitoring",
+    "servers",
+    "sftp"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Talus",
+    "shortDescription": "Manage your Talus servers and services",
+    "longDescription": "Find Talus servers and services by name, inspect their health and work with files using a scoped API key. Optional local hooks add a compact directory to your conversation.",
+    "developerName": "Talus",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/molicherry/Talus",
+    "brandColor": "#55BFF2",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg",
+    "defaultPrompt": [
+      "List my Talus servers and summarize their status.",
+      "查看 Talus 中的服务器，列出离线或监控数据过期的节点。"
+    ]
+  }
+}

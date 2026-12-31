@@ -3,14 +3,21 @@ import * as skillFilesystem from '@deepseek-ai/dsh-skill-filesystem';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
 import { credentialReference } from './credentials.mjs';
+import { registerDirectory } from './context.mjs';
 import { createBroker } from './skills/talus/scripts/broker.mjs';
-import { request, validateBaseUrl } from './skills/talus/scripts/private-client.mjs';
+import { requestText, validateBaseUrl } from './skills/talus/scripts/private-client.mjs';
 
 export { credentialReference } from './credentials.mjs';
 export const name = 'talus';
-export const inject = ['skills', 'shellEnv', 'credentials', 'settings', 'tools'];
+export const inject = ['skills', 'shellEnv', 'credentials', 'settings', 'tools', 'systemPrompt'];
+
+// credentials-local also resolves process and dotenv entries after a key is
+// cleared. Those are not keys saved for this plugin. Match the browser view.
+const fromEnvironment = source => ['env', 'project-env', 'user-env'].includes(source);
 
 export const Config = z.object({
+  resourceContext: z.boolean().default(true)
+    .description('Include permitted Talus resource names and IDs in model context.').volatile(),
   // Legacy HTTP destinations remain editable; the UI and requests require HTTPS.
   url: z.string().pattern(/^(?!.*\/api\/v1\/*$)(?:https?:\/\/[^\s/?#@]+(?:\/[^\s?#]*)?)?$/i).default('')
     .description('Talus HTTPS base URL, without /api/v1.').volatile(),
@@ -73,8 +80,7 @@ export async function apply(ctx, config) {
         : 'The Talus credential store could not be read. Check the host credential configuration.');
     }
     signal.throwIfAborted();
-    if (!hit?.value) throw new Error('Enter the API key for this Talus address in Plugins → Talus. Legacy configuration and environment keys are no longer used.');
-    signal.throwIfAborted();
+    if (!hit?.value || fromEnvironment(hit.source)) throw new Error('Enter the API key for this Talus address in Plugins → Talus. Legacy configuration and environment keys are no longer used.');
     return { url, apiKey: hit.value };
   }
 
@@ -92,8 +98,10 @@ export async function apply(ctx, config) {
     }),
   });
 
-  ctx.tools.register(defineTool({
+  const requestTool = defineTool({
     name: 'talus_request',
+    // The configured HTTPS destination is independent of DSH's selected shell host.
+    host: 'independent',
     description: 'Call the configured Talus management API over HTTPS using host-held credentials. Use relative /api/v1 paths. Returns bounded JSON/text; use the bundled broker helper in the shell for binary files or responses over 1 MiB. Talus permissions and operation confirmation requirements still apply.',
     parameters: {
       path: { type: 'string', required: true, description: 'Relative /api/v1/... path, optionally including a query string.' },
@@ -121,18 +129,19 @@ export async function apply(ctx, config) {
       const deadline = AbortSignal.timeout(timeoutMs);
       const signal = AbortSignal.any([lifetime.signal, deadline, ...(exec.signal ? [exec.signal] : [])]);
       const connection = await resolveConfig({ signal });
-      const response = await request({
+      const response = await requestText({
         baseUrl: connection.url, apiKey: connection.apiKey,
         path: args.path, method: args.method, headers: args.headers, json: args.json,
-        timeoutMs, maxBodyBytes: 1024 * 1024, signal,
+        timeoutMs, signal,
       });
-      const type = response.headers.get('content-type') ?? '';
-      if (type && !/^(?:text\/|application\/(?:[\w.-]+\+)?json(?:\s*;|$))/i.test(type)) {
-        throw new Error('Use the bundled Talus request helper with --output for binary responses.');
-      }
-      return { status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() };
+      if (response.status === 401 || response.status === 403 ||
+        (response.status < 300 && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(args.method) &&
+         /^\/api\/v1\/(servers|services)(?:\/\d+)?\/?(?:\?|$)/.test(args.path))) invalidateDirectory();
+      return response;
     },
-  }));
+  });
+  ctx.tools.register(requestTool);
+  const invalidateDirectory = registerDirectory(ctx, config, requestTool, resolveConfig);
 
   ctx.plugin(skillFilesystem, {
     providerName: 'talus', includeDefaultRoots: false,
@@ -147,14 +156,21 @@ export async function apply(ctx, config) {
     try {
       const rawUrl = config.url.get().trim();
       if (!rawUrl || !config.apiKey?.get()) return;
-      if ((await ctx.credentials.describe(credentialReference(rawUrl))).configured) await clearLegacy(rawUrl);
+      const view = await ctx.credentials.describe(credentialReference(rawUrl));
+      if (view.configured && !fromEnvironment(view.source)) await clearLegacy(rawUrl);
     } catch { /* Invalid legacy URLs remain editable; no request is made. */ }
   };
   ctx.on('internal/status', fiber => { if (fiber === ctx.fiber && fiber.state === 2) void cleanIfConfigured(); });
   ctx.on('credentials/reference-updated', ref => {
     try {
-      if (ref === credentialReference(config.url.get().trim())) void cleanIfConfigured();
+      if (ref === credentialReference(config.url.get().trim())) {
+        invalidateDirectory();
+        void cleanIfConfigured();
+      }
     } catch { /* Unconfigured destinations do not own a credential. */ }
   });
-  ctx.on('loader/volatile-update', () => { void cleanIfConfigured(); });
+  ctx.on('loader/volatile-update', paths => {
+    if (paths.some(([key]) => key === 'url' || key === 'resourceContext')) invalidateDirectory();
+    void cleanIfConfigured();
+  });
 }

@@ -32,7 +32,7 @@ export function AgentMonitoringStatus({ status, compact = false }: { status?: Mo
         <p className="mt-1">{t("agentMonitor.staleHint")}</p>
       )}
       {status.deployment_error && <p className="mt-1">{t(`agentMonitor.reasons.${status.deployment_error}`, t("agentMonitor.reasons.deployment_failed"))}</p>}
-      {isAdmin && status.deployment_error === "hub_url_required" && <Link className="mt-2 inline-block text-link underline" to="/settings#monitoring">{t("settings.configure")}</Link>}
+      {isAdmin && status.deployment_error === "hub_url_required" && <Link className="relative z-10 mt-2 inline-block text-link underline" to="/settings#monitoring">{t("settings.configure")}</Link>}
       {!compact && (
         <div className="mt-3 space-y-1 text-muted-foreground">
           <p>{t("agentMonitor.statusHint")}</p>

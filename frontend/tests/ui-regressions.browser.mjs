@@ -82,21 +82,21 @@ const serviceFixture = (id) => ({
   credential_hints: { token: "first hint", token2: "second hint" },
 });
 
-async function fixture(browser, mobile = false) {
+async function fixture(browser, mobile = false, role = "admin") {
   const context = await browser.newContext({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
     hasTouch: mobile,
     isMobile: mobile,
     locale: "en-US",
   });
-  await context.addInitScript(() => {
+  await context.addInitScript((role) => {
     localStorage.setItem(
       "auth_token",
-      `test.${btoa(JSON.stringify({ uid: 1, username: "review-user", role: "admin", exp: Date.now() / 1000 + 3600 }))}.test`,
+      `test.${btoa(JSON.stringify({ uid: 1, username: "review-user", role, exp: Date.now() / 1000 + 3600 }))}.test`,
     );
     localStorage.setItem("i18nextLng", "en");
     localStorage.setItem("talus-theme", "light");
-  });
+  }, role);
   const state = {
     servers: [serverFixture(1), serverFixture(2)],
     services: [serviceFixture(1), serviceFixture(2)],
@@ -262,7 +262,7 @@ async function fixture(browser, mobile = false) {
 let browser;
 let passed = 0;
 let failed = 0;
-async function test(name, run, mobile = false) {
+async function test(name, run, mobile = false, role = "admin") {
   if (process.env.UI_TEST_FILTER && !new RegExp(process.env.UI_TEST_FILTER).test(name)) return;
   recordCase(name);
   browser = await chromium.launch({
@@ -270,7 +270,7 @@ async function test(name, run, mobile = false) {
     executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
     args: JSON.parse(process.env.CHROMIUM_ARGS ?? "[]"),
   });
-  const f = await fixture(browser, mobile);
+  const f = await fixture(browser, mobile, role);
   try {
     await run(f);
     assert.deepEqual(f.state.errors, [], "No uncaught page errors");
@@ -1492,6 +1492,272 @@ try {
     assert.equal(await dialog.locator("#current-password").inputValue(), "");
     assert.equal(await dialog.locator("#new-password").inputValue(), "");
     await page.keyboard.press("Escape");
+  });
+
+  await test("desktop sidebar persists, labels collapsed links and preserves edit drafts across breakpoints", async ({ page, goto }) => {
+    await goto("/servers/1/edit");
+    const name = page.locator("#name");
+    await valueIs(name, "Alpha");
+    await name.fill("Unsubmitted name");
+    await name.press("Control+k");
+    assert.equal(await page.locator("dialog[open]").count(), 0, "editing owns Ctrl+K");
+    const sidebar = page.locator("#desktop-navigation");
+    const toggle = page.locator('[aria-controls="desktop-navigation"]');
+    const width = async () => (await sidebar.boundingBox())?.width;
+    const fullWidth = await width();
+    assert.ok(fullWidth >= 200);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await until(async () => (await width()) < 90, "icon rail");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    const servers = sidebar.getByRole("link", { name: "Servers", exact: true });
+    assert.equal(await servers.getAttribute("aria-current"), "page");
+    await servers.hover();
+    const label = servers.getByText("Servers", { exact: true });
+    await label.waitFor();
+    const box = await label.boundingBox();
+    assert.ok(box.x >= await width(), "tooltip clears the collapsed rail");
+    assert.ok(await label.evaluate(element => {
+      const r = element.getBoundingClientRect();
+      return document.elementFromPoint(r.left + 4, r.top + 4) === element;
+    }), "tooltip is not clipped by the scroll container");
+    await capture(page, "desktop-collapsed");
+    await valueIs(name, "Unsubmitted name");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sidebar.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await page.locator("#mobile-navigation").getByText("Servers", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await sidebar.waitFor();
+    assert.ok((await width()) < 90, "mobile drawer does not change desktop preference");
+    await valueIs(name, "Unsubmitted name");
+    await servers.click();
+    await page.getByRole("button", { name: "Delete Alpha" }).waitFor();
+    await page.reload();
+    await sidebar.waitFor();
+    assert.ok((await width()) < 90, "reload restores the rail");
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
+    await until(async () => (await width()) === fullWidth, "restored sidebar");
+  });
+
+  await test("page switcher follows navigation permissions, search and keyboard selection", async ({ page, goto }) => {
+    await goto("/");
+    const trigger = page.getByRole("button", { name: "Go to page" });
+    await trigger.waitFor();
+    assert.equal(await page.getByRole("link", { name: "System settings" }).count(), 0);
+    await page.keyboard.press("Control+k");
+    const field = page.getByRole("combobox", { name: "Search pages" });
+    await field.waitFor();
+    assert.ok(await field.evaluate(input => input === document.activeElement));
+    assert.equal(await page.getByRole("option", { name: /System settings|Usage logs|API Keys/ }).count(), 0);
+    await field.fill("not a page");
+    await page.getByText("No matching pages").waitFor();
+    await field.fill("SERV");
+    assert.equal(await page.getByRole("option").count(), 2);
+    await field.press("ArrowDown");
+    assert.equal(await page.getByRole("option", { selected: true }).innerText(), "Services");
+    await field.press("Enter");
+    await page.waitForURL("**/services");
+    await page.getByText("service-1", { exact: true }).first().waitFor();
+    await trigger.click();
+    await valueIs(field, "");
+    await field.press("Escape");
+    await until(() => trigger.evaluate(el => document.activeElement === el), "switcher restores focus");
+  }, false, "user");
+
+  await test("page motion follows path changes only, respects reduced motion and updates localized titles", async ({ page, goto }) => {
+    await page.addInitScript(() => {
+      window.routeAnimations = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...args) {
+        const animation = animate.apply(this, args);
+        if (this.classList.contains("page-content")) {
+          window.routeAnimations.push({ path: location.pathname, duration: animation.effect.getTiming().duration });
+        }
+        return animation;
+      };
+    });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await goto("/");
+    await page.getByRole("link", { name: "Alpha", exact: true }).waitFor();
+    await page.getByRole("link", { name: "Servers", exact: true }).click();
+    await page.getByRole("button", { name: "Delete Alpha" }).waitFor();
+    const animations = () => page.evaluate(() => window.routeAnimations);
+    const played = await animations();
+    assert.ok(played.some(a => a.path === "/servers" && a.duration > 0 && a.duration <= 300));
+    await page.evaluate(() => {
+      history.replaceState({}, "", "?query=1#main-content");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await until(async () => (await page.title()) === "服务器 · Talus");
+    assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
+    assert.deepEqual(await animations(), played, "filters and layout changes stay still");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("link", { name: "仪表盘", exact: true }).click();
+    await page.getByRole("link", { name: "Alpha", exact: true }).waitFor();
+    assert.deepEqual(await animations(), played, "reduced motion disables route animation");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await goto("/login");
+    await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+    assert.ok((await animations()).some(a => a.path === "/login"));
+    await page.getByRole("button", { name: "Light", exact: true }).click();
+    assert.equal(await page.locator("html").evaluate(el => el.classList.contains("dark")), true);
+  });
+
+  await test("dashboard filters status and host locally, retains filters on refresh and keeps shortcuts clickable", async ({ page, state, goto }) => {
+    await page.clock.install();
+    state.servers[1].status = "offline";
+    state.servers.push({ ...serverFixture(3), status: "checking", name: "Gamma" },
+      { ...serverFixture(4), status: undefined, name: "Delta" });
+    state.servers[0].monitoring = {
+      deployment: "setup_required", deployment_error: "hub_url_required", connection: "unknown",
+      collection: "unknown", data: "stale", pending_samples: 0, dropped_samples: 0,
+    };
+    await goto("/");
+    const filters = page.getByRole("group", { name: "Filter by status" });
+    const cards = page.getByRole("article");
+    const search = page.getByRole("searchbox", { name: "Search name or host" });
+    await filters.waitFor();
+    // Let lazy routes finish loading before pausing the clock. Filtering should
+    // never issue requests, even if the test takes longer than the poll interval.
+    await page.clock.pauseAt(new Date(Date.now() + 1_000));
+    assert.equal(await cards.count(), 4);
+    await page.getByRole("link", { name: "Configure monitoring" }).click({ trial: true });
+    await cards.first().getByRole("link", { name: "Terminal" }).click({ trial: true });
+    const requests = () => state.counts.get("GET /api/v1/servers");
+    const before = requests();
+    await filters.getByRole("button", { name: /Other\s*2/ }).click();
+    assert.deepEqual(await cards.locator("h3").allTextContents(), ["Gamma", "Delta"]);
+    await filters.getByRole("button", { name: /Offline\s*1/ }).click();
+    assert.deepEqual(await cards.locator("h3").allTextContents(), ["Beta"]);
+    await search.fill("  SERVER-2.  ");
+    assert.equal(await cards.count(), 1);
+    await search.fill("Alpha");
+    await page.getByText("No matching servers").waitFor();
+    await page.getByRole("button", { name: "Clear search" }).click();
+    assert.equal(await cards.count(), 1);
+    assert.ok(await search.evaluate(el => el === document.activeElement));
+    assert.equal(requests(), before, "filters require no additional request");
+    state.servers[1].name = "Beta after poll";
+    await page.clock.runFor(5_000);
+    await cards.getByRole("link", { name: "Beta after poll" }).waitFor();
+    assert.equal(await cards.count(), 1);
+    assert.equal(requests(), before + 1, "one scheduled refresh");
+    state.servers[1].status = "online";
+    await page.getByRole("button", { name: "Refresh dashboard" }).click();
+    await page.getByText("No matching servers").waitFor();
+    assert.equal(requests(), before + 2, "one manual refresh");
+    await page.clock.resume();
+    assert.equal(await filters.getByRole("button", { name: /Offline\s*0/, pressed: true }).count(), 1);
+    await page.getByRole("button", { name: "Reset filters" }).click();
+    assert.equal(await cards.count(), 4);
+    // The lightweight server summary always requires a status, even when unknown.
+    state.servers[3].status = "unknown";
+    await page.getByRole("link", { name: "Servers", exact: true }).click();
+    await page.getByRole("button", { name: "Delete Alpha" }).waitFor();
+    await search.fill("gAmMa");
+    await page.getByRole("button", { name: "Delete Gamma" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Delete Alpha" }).count(), 0);
+    await search.fill("absent");
+    await page.getByRole("button", { name: "Reset filters" }).click();
+    assert.equal(await page.getByRole("button", { name: "Delete Alpha" }).count(), 1);
+    assert.equal(state.writes.length, 0);
+  });
+
+  await test("phone dashboard keeps statistics in one row and long identifiers inside the viewport", async ({ page, state, goto }) => {
+    state.servers[0].name = "very-long-host-".repeat(7);
+    state.servers[0].host = "very-long-network-".repeat(8) + ".test";
+    await page.setViewportSize({ width: 320, height: 720 });
+    await goto("/");
+    const stats = page.getByRole("group", { name: "Filter by status" });
+    await stats.waitFor();
+    const positions = await stats.getByRole("button").evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+    assert.equal(positions.length, 3);
+    assert.equal(new Set(positions).size, 1);
+    assert.ok((await page.getByRole("article").first().boundingBox()).y < 410);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByRole("button", { name: "Go to page" }).click();
+    await page.getByRole("option", { name: "Servers", exact: true }).click();
+    await page.getByRole("button", { name: "Delete Beta" }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }, true);
+
+  await test("phone resource lists keep labels, long values and touch actions visible without horizontal scrolling", async ({ page, state, goto }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    const longName = "inventory" + "a".repeat(72);
+    state.servers[0].name = longName;
+    state.servers[0].host = "long-subdomain-" + "b".repeat(42) + ".example.test";
+    state.services[0].base_url = "https://example.test/" + "c".repeat(80);
+    state.credentials[0].key_fingerprint = "SHA256:" + "d".repeat(43);
+    state.custom = async ({ path, reply }) => {
+      if (path !== "/api/v1/api-keys") return false;
+      await reply([{ id: 7, name: longName, key_prefix: "abcdef01",
+        scopes: ["servers:read", "metrics:read", "files:read", "services:read"], server_ids: [1],
+        created_at: timestamp, permissions_revision: "1" }]);
+      return true;
+    };
+    for (const [url, labels, actions, target] of [
+      ["/servers", ["Host", "Status"], 2, longName],
+      ["/services", ["Base URL"], 2, "service-1"],
+      ["/credentials", ["Username"], 2, "SSH example"],
+      ["/api-keys", ["Created"], 4, longName],
+    ]) {
+      await goto(url);
+      const table = page.locator(".resource-list");
+      const row = table.locator("tbody tr").first();
+      await row.waitFor();
+      assert.equal(await table.evaluate(el => el.scrollWidth <= el.clientWidth), true, url);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, url);
+      for (const label of labels) assert.ok(await row.locator(".cell-label").filter({ hasText: label }).first().isVisible(), url + " " + label);
+      const buttons = row.locator("td:last-child").locator("button, a");
+      assert.equal(await buttons.count(), actions);
+      for (const action of await buttons.all()) {
+        const rect = await action.boundingBox();
+        assert.ok(rect.x >= 0 && rect.x + rect.width <= 320 && rect.width >= 44 && rect.height >= 44, url + " " + JSON.stringify(rect));
+      }
+      await buttons.last().click();
+      const confirmation = page.getByRole("dialog");
+      await confirmation.waitFor();
+      assert.ok((await confirmation.innerText()).includes(target), url + " identifies the deletion target");
+      assert.ok(await confirmation.evaluate(el => el.scrollWidth <= el.clientWidth), url + " wraps long names");
+      await page.keyboard.press("Escape");
+      await confirmation.waitFor({ state: "detached" });
+      assert.equal(state.writes.length, 0);
+    }
+  }, true);
+
+  await test("new page navigation resets long scroll while sidebar and in-page changes preserve position", async ({ page, goto, state }) => {
+    state.servers = Array.from({ length: 24 }, (_, i) => ({ ...serverFixture(i + 1), name: "Host " + i }));
+    await goto("/");
+    await page.getByRole("link", { name: "Host 23", exact: true }).waitFor();
+    // Locator.click scrolls sticky controls into view before pointerdown. Use
+    // their visible coordinates so only the app can change the scroll position.
+    const clickInPlace = async target => {
+      const { x, y, width, height } = await target.boundingBox();
+      await page.mouse.click(x + width / 2, y + height / 2);
+    };
+    await page.evaluate(() => window.scrollTo(0, 320));
+    await clickInPlace(page.getByRole("button", { name: "Collapse sidebar" }));
+    await until(async () => (await page.locator("#desktop-navigation").boundingBox()).width < 90);
+    assert.equal(await page.evaluate(() => scrollY), 320, "sidebar changes must retain scroll");
+    await clickInPlace(page.getByRole("link", { name: "Servers", exact: true }));
+    await page.getByRole("button", { name: "Delete Host 23", exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    await page.evaluate(() => window.scrollTo(0, 250));
+    await page.evaluate(() => {
+      history.replaceState({}, "", "?view=servers");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await until(async () => await page.title() === "Servers · Talus");
+    assert.ok(await page.evaluate(() => scrollY > 150));
+    const skip = page.getByRole("link", { name: "Skip to content" });
+    await skip.focus();
+    await page.keyboard.press("Enter");
+    assert.ok(await page.getByRole("main").evaluate(element => document.activeElement === element));
+    assert.equal(await page.evaluate(() => location.hash), "");
   });
 
   await test(

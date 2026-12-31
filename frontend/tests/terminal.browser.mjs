@@ -312,6 +312,62 @@ try {
     assert.equal(first.type, "auth");
   });
 
+  await test("sidebar width changes resize the live PTY without replacing the socket or taking Ctrl+K", async ({ page, goto }) => {
+    await goto("/servers/1/terminal");
+    await until(async () => (await socketCount(page)) === 1, "one socket");
+    await page.evaluate(() => {
+      window.__ws.last().deliver({ type: "connected" });
+      window.__ws.last().deliverBinary([...new TextEncoder().encode("layout output retained\r\n")]);
+    });
+    const latest = async () => (await frames(page)).filter(frame => frame.type === "resize").at(-1);
+    await until(async () => (await latest())?.cols > 0, "initial resize");
+    const initial = await latest();
+    const original = await page.locator(".xterm").elementHandle();
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      await page.emulateMedia({ reducedMotion });
+      await page.getByRole("button", { name: "Collapse sidebar" }).click();
+      await until(async () => (await latest()).cols > initial.cols, "more terminal columns");
+      await page.getByRole("button", { name: "Expand sidebar" }).click();
+      await until(async () => (await latest()).cols === initial.cols, "original terminal columns");
+    }
+    assert.ok(await original.evaluate(node => node === document.querySelector(".xterm")));
+    assert.equal(await socketCount(page), 1);
+    assert.ok((await terminalText(page)).includes("layout output retained"));
+    assert.deepEqual(await clientInputs(page), []);
+    await page.locator(".xterm-helper-textarea").focus();
+    await page.keyboard.press("Control+k");
+    await until(async () => (await clientInputs(page)).includes("\u000b"), "Ctrl+K reaches the remote shell");
+    assert.equal(await page.getByRole("dialog", { name: "Go to page" }).count(), 0);
+  });
+
+  await test("browser font preferences keep sidebar controls and terminal geometry aligned", async ({ context, page, goto }) => {
+    // Changing the document's font-size would not change the initial font size
+    // that media queries use. Exercise real browser settings on both sides of lg.
+    const client = await context.newCDPSession(page);
+    for (const [standard, width, desktop] of [[20, 1100, false], [13, 950, true], [20, 720, false], [13, 560, false]]) {
+      await client.send("Page.setFontSizes", { fontSizes: { standard } });
+      await page.setViewportSize({ width, height: 900 });
+      await goto("/servers/1/terminal");
+      await surface(page).waitFor();
+      const message = `${standard}px browser font at ${width}px`;
+      assert.equal(await page.locator("#desktop-navigation").count(), Number(desktop), message);
+      const toggle = page.getByRole("button", { name: desktop ? "Collapse sidebar" : "Open navigation" });
+      assert.ok(await toggle.isVisible(), message);
+      await until(() => page.evaluate(() => {
+        const main = document.getElementById("main-content");
+        const bottom = document.querySelector(".ssh-terminal-page").getBoundingClientRect().bottom;
+        return Math.abs(bottom + parseFloat(getComputedStyle(main).paddingBottom) - innerHeight) <= 1;
+      }), `terminal fits the viewport with ${message}`);
+      await toggle.click();
+      if (desktop) {
+        await page.getByRole("button", { name: "Expand sidebar" }).waitFor();
+      } else {
+        await page.locator("#mobile-navigation[open]").waitFor();
+        await page.keyboard.press("Escape");
+      }
+    }
+  });
+
   await test("theme changes repaint the live terminal without replacing its socket or output", async ({ page, goto }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await goto("/servers/1/terminal");
@@ -1167,6 +1223,19 @@ try {
   await test(
     "landscape phones keep the toolbar and terminal visible",
     async ({ page, goto }) => {
+      // Measure touch targets mid-fade even on machines that load the terminal slowly.
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.addInitScript(() => {
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (...args) {
+          const animation = animate.apply(this, args);
+          if (this.classList.contains("page-content")) {
+            animation.pause();
+            animation.currentTime = animation.effect.getTiming().duration / 2;
+          }
+          return animation;
+        };
+      });
       await goto("/servers/1/terminal");
       await until(async () => (await socketCount(page)) === 1, "one socket");
       await page.evaluate(() => window.__ws.last().deliver({ type: "connected" }));
@@ -1179,14 +1248,20 @@ try {
       const surfaceBox = await surface(page).boundingBox();
       assert.ok(surfaceBox.height > 120, `terminal height ${surfaceBox.height}`);
       assert.equal(await page.getByTestId("terminal-more").count(), 1);
-      // A landscape phone is still a touch device: the primary control keeps its 44px
-      // target even though the viewport is wider than the density breakpoint (F10).
       // 667px crosses the density breakpoint, so the desktop toolbar is the one on
       // screen - and it is still a touch device, so its controls keep 44px (F10).
-      const disconnect = await page.getByRole("button", { name: "Disconnect" }).boundingBox();
+      const button = page.getByRole("button", { name: "Disconnect" });
+      const disconnect = await button.boundingBox();
       assert.ok(disconnect.height >= 44, `Disconnect height ${disconnect.height} in landscape`);
       const search = await page.getByRole("button", { name: "Search" }).boundingBox();
       assert.ok(search.height >= 44 && search.width >= 44, `Search ${search.height}x${search.width} in landscape`);
+      const opacity = await page.locator(".page-content").evaluate((content) => {
+        const value = Number(getComputedStyle(content).opacity);
+        for (const animation of content.getAnimations()) animation.finish();
+        return value;
+      });
+      assert.ok(opacity > 0 && opacity < 1, "touch navigation still fades in");
+      assert.deepEqual(await button.boundingBox(), disconnect, "the touch target stays in place during the fade");
     },
     { viewport: { width: 667, height: 375 }, mobile: true },
   );

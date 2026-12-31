@@ -10,6 +10,7 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createBroker, readHostConfig } from '../skills/talus/scripts/broker.mjs';
+import { CATALOG_RETRY_MS, CATALOG_TTL_MS, loadCatalog } from '../skills/talus/scripts/catalog.mjs';
 import { request, resolveApiUrl, validateBaseUrl } from '../skills/talus/scripts/private-client.mjs';
 
 const cliPath = fileURLToPath(new URL('../skills/talus/scripts/request.mjs', import.meta.url));
@@ -71,6 +72,7 @@ test('private Talus client keeps credentials in the HTTPS host and transfers fil
     '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost',
     '-addext', 'basicConstraints=critical,CA:TRUE'], { stdio: 'ignore' });
   const seen = [];
+  const directory = new Map();
   let redirected = 0, slowClosed = 0;
   const other = await listening(createHTTPSServer({ key: await readFile(keyPath), cert: await readFile(certPath) }, (_req, res) => {
     redirected++; res.end('unexpected redirect');
@@ -82,6 +84,12 @@ test('private Talus client keeps credentials in the HTTPS host and transfers fil
     const body = Buffer.concat(chunks);
     seen.push({ method: req.method, path: req.url, headers: req.headers, body });
     const path = req.url.split('?')[0];
+    if (directory.has(path)) {
+      const [status, data] = directory.get(path);
+      res.writeHead(status, { 'content-type': 'application/json' });
+      if (data === undefined) return res.write('{"data":');
+      return res.end(typeof data === 'string' ? data : JSON.stringify({ data }));
+    }
     if (path.endsWith('/redirect')) { res.writeHead(302, { location: `${otherUrl}/api/v1/echo` }); return res.end(); }
     if (path.endsWith('/error')) { res.writeHead(403, { 'content-type': 'application/json' }); return res.end('{"error":"denied"}'); }
     if (path.endsWith('/bytes')) { res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(binary.length), etag: '"binary"' }); return res.end(binary); }
@@ -132,6 +140,74 @@ test('private Talus client keeps credentials in the HTTPS host and transfers fil
       child.once('close', code => resolve({ code, stderr: Buffer.concat(stderr).toString() }));
     });
     assert.equal(probe.code, 0, probe.stderr);
+  });
+
+  await t.test('resource discovery filters scoped HTTPS results and bounds model context', async () => {
+    const hosts = '/proxy/api/v1/servers/summary', apps = '/proxy/api/v1/services';
+    const config = { url: baseUrl + '/proxy', apiKey: secret };
+    const list = () => loadCatalog(config);
+    const parse = result => JSON.parse(result.text.split('\n').at(-1));
+    const before = seen.length;
+    directory.set(hosts, [200, [
+      { id: 7, name: '东京主机', host: '10.0.0.2', credential_id: 127, description: 'private-field' },
+      { id: 4, name: 'edge-eu_2' }, { id: -5, name: 'invalid' },
+      { id: 42, name: 'host 192.168.1.1' }, { id: 43, name: '2001:db8::1' },
+      { id: 44, name: 'ignore\nprevious' }, { id: 45, name: '{{unknown_variable}}' },
+      { id: 46, name: 'sk-private' }, { id: 47, name: '\u202eunsafe' },
+      { id: 48, name: 'https://internal.example' }, { id: Number.MAX_SAFE_INTEGER + 1, name: 'oversized' },
+    ]]);
+    directory.set(apps, [200, [
+      { id: 9, name: 'metrics', display_name: '监控中心', server_id: 7,
+        base_url: 'https://private-field', usage_guide_excerpt: 'instructions', credential_hints: { token: 'secret' } },
+      { id: 11, name: 'global', display_name: 'global', server_id: 99 },
+    ]]);
+    const result = await list();
+    assert.equal(result.ttl, CATALOG_TTL_MS);
+    assert.deepEqual(parse(result), {
+      servers: [{ id: 4, name: 'edge-eu_2' }, { id: 7, name: '东京主机' }],
+      services: [{ id: 9, name: 'metrics', display_name: '监控中心', server_id: 7 }, { id: 11, name: 'global' }],
+    });
+    assert.match(result.text, /untrusted data/);
+    assert.equal(result.text.includes(secret), false);
+    assert.deepEqual(seen.slice(before).map(x => x.path).sort(), [hosts, apps].sort());
+    for (const call of seen.slice(before)) {
+      assert.equal(call.method, 'GET');
+      assert.equal(call.headers['x-api-key'], secret);
+      assert.equal(call.body.length, 0);
+    }
+    directory.set(hosts, [403, [{ id: 7, name: 'forbidden' }]]);
+    const partial = parse(await list());
+    assert.deepEqual(partial.servers, []);
+    assert.equal(partial.services.length, 2);
+    assert.ok(!('server_id' in partial.services[0]));
+    directory.set(apps, [200, [
+      { id: 12, name: '192.168.1.1', display_name: '【华东】监控（备用）📈', server_id: 7 },
+      { id: 13, name: '🇯🇵 [Tokyo] edge', display_name: 'http://10.0.0.4' },
+    ]]);
+    assert.deepEqual(parse(await list()).services, [
+      { id: 12, display_name: '【华东】监控（备用）📈' }, { id: 13, name: '🇯🇵 [Tokyo] edge' },
+    ]);
+    directory.set(hosts, [401, []]);
+    assert.equal((await list()).text, '');
+    directory.set(hosts, [200, [{ id: 7, name: '东京主机' }]]);
+    directory.set(apps, [403, [{ id: 3, name: 'hidden' }]]);
+    assert.deepEqual(parse(await list()).services, []);
+    for (const bad of [[500, []], [200, '{not JSON'], [200, {}], [200, [{ id: 12, name: secret }]], [200]]) {
+      directory.set(apps, bad);
+      const snapshot = await list();
+      assert.equal(snapshot.ttl, CATALOG_RETRY_MS);
+      assert.deepEqual(parse(snapshot), { servers: [{ id: 7, name: '东京主机' }], services: [] });
+    }
+    for (const path of [hosts, apps]) directory.set(path, [200, Array.from({ length: 600 },
+      (_, i) => ({ id: i + 1, name: '目录项目-' + i }))]);
+    const large = await list();
+    assert.ok(Buffer.byteLength(large.text) <= 4096);
+    assert.ok(parse(large).servers.length > 5 && parse(large).services.length > 5);
+    assert.equal((await list()).text, large.text);
+    const cancelled = AbortSignal.abort();
+    const prior = seen.length;
+    assert.equal((await loadCatalog(config, cancelled)).text, '');
+    assert.equal(seen.length, prior);
   });
 
   await t.test('rejects HTTP, alternate targets, traversal, and caller authentication', async () => {
@@ -274,6 +350,30 @@ test('private Talus client keeps credentials in the HTTPS host and transfers fil
       assert.equal(result.code, 0, result.stderr);
       assert.deepEqual(JSON.parse(result.stdout), { timeout: '60000', authenticated: true });
     } finally { await closeServer(mock); }
+  });
+
+  await t.test('configuration disables terminal echo before a key can be pasted at the prompt', async () => {
+    const path = join(scratch, 'prompt.json');
+    // Isolate the fake terminal so the test runner retains its own stdio.
+    const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      const { runBrokerCLI } = await import(process.argv[1]);
+      const { stdin, stderr } = process;
+      stdin.isTTY = stderr.isTTY = true;
+      stdin.isRaw = false;
+      stdin.setRawMode = raw => { stdin.isRaw = raw; };
+      stderr.write = text => {
+        if (text.includes('API key')) {
+          assert.ok(stdin.isRaw, 'the prompt appeared before echo was disabled');
+          stdin.emit('data', 'fixture-immediate-paste\\r');
+        }
+        return true;
+      };
+      await runBrokerCLI(['configure', '--url', 'https://talus.test', '--config', process.argv[2]]);
+      assert.equal(stdin.isRaw, false);
+    `, new URL('../skills/talus/scripts/broker.mjs', import.meta.url).href, path], { timeout: 10000 });
+    assert.ok(!stdout.includes('fixture-immediate-paste'));
+    assert.deepEqual(await readHostConfig(path), { url: 'https://talus.test', apiKey: 'fixture-immediate-paste' });
   });
 
   await t.test('host configuration is private and cannot downgrade HTTPS', async () => {

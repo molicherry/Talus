@@ -326,7 +326,7 @@ export function ApiKeysPage() {
   if (!isAdmin) return <p role="alert" className="text-danger">{t("apiKeys.errorForbidden")}</p>;
 
   return (
-    <div>
+    <div className="mx-auto max-w-7xl">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="inline-flex items-center gap-2 text-2xl font-semibold text-foreground">
           <Key className="h-6 w-6" />
@@ -334,6 +334,7 @@ export function ApiKeysPage() {
         </h1>
         <Button
           type="button"
+          className="h-10"
           disabled={formPending}
           onClick={() => {
             setEditTarget(null);
@@ -659,7 +660,7 @@ export function ApiKeysPage() {
               </button>
             </div>
           )}
-          <TableCard>
+          <TableCard className="resource-list">
             <Table>
               <THead>
                 <tr>
@@ -675,7 +676,7 @@ export function ApiKeysPage() {
                 {keys.map((k) => (
                   <tr key={k.id} className="transition-colors hover:bg-muted/40">
                     <Td className="font-medium text-foreground">{k.name || `#${k.id}`}</Td>
-                    <Td>
+                    <Td mobileLabel={t("apiKeys.scopesLabel")}>
                       <div className="flex flex-wrap gap-1">
                         {(k.scopes ?? []).map((scope) => (
                           <span
@@ -687,27 +688,27 @@ export function ApiKeysPage() {
                         ))}
                       </div>
                     </Td>
-                    <Td className="text-muted-foreground">
+                    <Td mobileLabel={t("apiKeys.serversLabel")} className="text-muted-foreground">
                       {k.server_ids && k.server_ids.length > 0
                         ? t("apiKeys.serversCount", { count: k.server_ids.length })
                         : t("apiKeys.serversAll")}
                     </Td>
-                    <Td className="font-mono text-muted-foreground">{k.key_prefix}...</Td>
-                    <Td className="text-muted-foreground">
+                    <Td mobileLabel={t("apiKeys.prefix")} className="font-mono text-muted-foreground">{k.key_prefix}...</Td>
+                    <Td mobileLabel={t("common.created")} className="text-muted-foreground">
                       {new Date(k.created_at).toLocaleDateString()}
                     </Td>
-                    <Td>
+                    <Td className="row-actions">
                       <div className="flex items-center justify-end gap-1">
                         <button type="button" onClick={() => openEdit(k)} disabled={formPending || !k.permissions_revision}
                           title={!k.permissions_revision ? t("apiKeys.editUnavailable") : t("apiKeys.edit")}
-                          aria-label={t("apiKeys.edit")} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50">
+                          aria-label={t("apiKeys.edit")} className="touch-target inline-flex items-center justify-center rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50">
                           <Pencil className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleReveal(k.id)}
                           disabled={revealMutation.isPending || rotateMutation.isPending}
-                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                          className="touch-target inline-flex items-center justify-center rounded-lg p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
                           aria-label={t("common.copy")}
                         >
                           <Copy className="h-4 w-4" />
@@ -718,7 +719,7 @@ export function ApiKeysPage() {
                           disabled={formPending || deleteMutation.isPending || revealMutation.isPending || rotationNeedsRefresh || !k.permissions_revision}
                           title={!k.permissions_revision ? t("apiKeys.rotateUnavailable") : t("apiKeys.rotate")}
                           aria-label={t("apiKeys.rotate")}
-                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                          className="touch-target inline-flex items-center justify-center rounded-lg p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
                         >
                           <RefreshCw className="h-4 w-4" />
                         </button>
@@ -726,7 +727,7 @@ export function ApiKeysPage() {
                           type="button"
                           onClick={() => setDeleteTarget({ id: k.id, name: k.name })}
                           disabled={formPending}
-                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-danger-subtle hover:text-danger"
+                          className="touch-target inline-flex items-center justify-center rounded-lg p-2 text-muted-foreground transition-colors hover:bg-danger-subtle hover:text-danger"
                           aria-label={t("common.delete")}
                         >
                           <Trash2 className="h-4 w-4" />

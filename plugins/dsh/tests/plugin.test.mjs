@@ -11,11 +11,14 @@ import test from 'node:test';
 import { Context, Service } from '@deepseek-ai/cordis';
 import Loader from '@deepseek-ai/cordis-plugin-loader';
 import { CredentialProvider, credentialRef } from '@deepseek-ai/dsh-credentials';
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted';
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
 import Settings, { redactSecrets } from '@deepseek-ai/dsh-settings';
 import Skills from '@deepseek-ai/dsh-skill';
 import * as filesystem from '@deepseek-ai/dsh-skill-filesystem';
 import * as shellEnv from '@deepseek-ai/dsh-shell-env';
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
+import SystemPrompt, { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt';
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import Tools from '@deepseek-ai/dsh-tools';
 import { parse } from 'yaml';
 
@@ -27,15 +30,16 @@ const reference = url => credentialRef('TALUS_' + createHash('sha256')
 // Exercise the native service contract without writing a user credential file.
 class TestCredentials extends CredentialProvider {
   values = new Map();
+  source = 'test-store';
   beforeResolve;
   resolve(ref) {
     const value = this.values.get(ref);
-    const hit = value ? { value, source: 'test-store' } : undefined;
+    const hit = value ? { value, source: this.source } : undefined;
     return this.beforeResolve ? Promise.resolve(this.beforeResolve(ref)).then(() => hit) : hit;
   }
   describe(ref) {
     return { configured: this.values.has(ref), writable: true,
-      ...(this.values.has(ref) ? { source: 'test-store' } : {}) };
+      ...(this.values.has(ref) ? { source: this.source } : {}) };
   }
   set(ref, value) {
     assert.ok(value);
@@ -107,13 +111,16 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
   await mkdir(customRoot);
   await writeFile(join(customRoot, 'existing.md'),
     '---\nname: existing\ndescription: Existing user skill.\n---\nKeep this skill.\n');
-  ctx.provide('profileContext', { home: scratch, name: 'test', dir: scratch });
+  ctx.provide('profileContext', { home: scratch, name: 'test', dir: scratch, installAnchor: join(scratch, 'package.json') });
   await ctx.plugin(Loader).await();
   await ctx.plugin(TestCredentials).await();
   await ctx.plugin(TestConfigEditor).await();
   await ctx.plugin(Settings).await();
+  await ctx.plugin(PersistedSessionDataService).await();
+  await ctx.plugin(SessionProjectionRegistry).await();
   await ctx.plugin(SystemPrompt).await();
   await ctx.plugin(Tools).await();
+  await ctx.plugin(nativeRegistry).await();
   await ctx.plugin(Skills).await();
   await ctx.plugin(shellEnv).await();
   await ctx.plugin(filesystem, {
@@ -142,6 +149,8 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
     }
     assert.throws(() => entry.fiber.resolveConfig({ url: 'https://talus.example.test', apiKey: 'invalid\nkey' }));
     assert.equal(manifest.exports['./client'], './client.js');
+    assert.equal(tool().host, 'independent');
+    assert.ok(packed.files.some(file => './' + file.path === manifest.icon));
     assert.ok(packed.files.some(file => file.path === 'client.js'));
   });
 
@@ -182,9 +191,18 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
       '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost',
       '-addext', 'basicConstraints=critical,CA:TRUE'], { stdio: 'pipe' });
     const requests = [];
+    let directoryName = '东京主机';
     const server = createServer({ key: await readFile(keyPath), cert: await readFile(certPath) }, (request, response) => {
       requests.push({ path: request.url, key: request.headers['x-api-key'] });
-      if (request.url.endsWith('/redirect')) {
+      if (request.url.endsWith('/servers/summary') || request.url.endsWith('/services')) {
+        const services = request.url.endsWith('/services');
+        const serviceOnly = request.headers['x-api-key'] === 'directory-service-only';
+        const data = services
+          ? [{ id: 11, name: 'metrics', server_id: 7, usage_guide_excerpt: 'never-send' }]
+          : [{ id: 7, name: directoryName, host: '10.0.0.4' }];
+        response.writeHead(!services && serviceOnly ? 403 : 200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ data }));
+      } else if (request.url.endsWith('/redirect')) {
         response.writeHead(302, { location: `https://127.0.0.1:${server.address().port}/leaked` });
         response.end();
       } else {
@@ -207,6 +225,67 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
     await assert.rejects(execute({ path: '/api/v1/servers' }), /TLS|trust|request failed/i);
     assert.equal(requests.length, 0, 'untrusted TLS must not receive an authenticated HTTP request');
     setDefaultCACertificates([...originalCAs, await readFile(certPath, 'utf8')]);
+    await t.test('DSH assembles a scoped resource directory and drops stale context on live changes', async t => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      const context = { agent: {} };
+      const assemble = async (options = context) => renderContextSnapshot(await ctx.systemPrompt.assemble(options));
+      const suppressed = ctx.systemPrompt.suppressRuntimeContext();
+      assert.equal(await assemble(), '');
+      suppressed();
+      assert.equal(await assemble({}), '', 'registry inspection must not initiate network access');
+      assert.equal(requests.length, 0);
+      const [snapshot, concurrent] = await Promise.all([ctx.systemPrompt.assemble(context), assemble()]);
+      assert.equal(renderContextSnapshot(snapshot), concurrent);
+      assert.doesNotMatch(renderPrompt(snapshot), /东京主机|metrics/);
+      assert.match(concurrent, /东京主机/);
+      assert.match(concurrent, /"name":"metrics","server_id":7/);
+      assert.doesNotMatch(concurrent, /never-send|10\.0\.0\.4|private-key/);
+      assert.equal(renderContextSnapshot(ctx.systemPrompt.refreshContext(snapshot, context)), concurrent);
+      assert.deepEqual(requests.map(r => r.path).sort(), ['/first/api/v1/servers/summary', '/first/api/v1/services'].sort());
+      directoryName = '大阪主机';
+      t.mock.timers.tick(299_999);
+      assert.equal(await assemble(), concurrent);
+      assert.equal(requests.length, 2);
+      t.mock.timers.tick(2);
+      assert.match(await assemble(), /大阪主机/);
+      assert.equal(requests.length, 4);
+      await ctx.credentials.set(reference(first), 'directory-service-only');
+      assert.equal(renderContextSnapshot(ctx.systemPrompt.refreshContext(snapshot, context)), '');
+      const bound = await assemble();
+      assert.match(bound, /metrics/);
+      assert.doesNotMatch(bound, /大阪主机|server_id/);
+      await update({ url: first, resourceContext: false });
+      assert.equal(await assemble(), '');
+      assert.equal(requests.length, 6);
+      await update({ url: first });
+      await ctx.credentials.unset(reference(first));
+      assert.equal(await assemble(), '');
+      await ctx.credentials.set(reference(first), 'first-native-private-key');
+      assert.match(await assemble(), /大阪主机/);
+      await update({ url: second });
+      assert.equal(await assemble(), '');
+      assert.equal(requests.length, 8);
+      await update({ url: first });
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      ctx.credentials.beforeResolve = () => { started.resolve(); return release.promise; };
+      const pending = assemble();
+      await started.promise;
+      await update({ url: first, resourceContext: false });
+      ctx.credentials.beforeResolve = undefined;
+      release.resolve();
+      assert.equal(await pending, '');
+      assert.equal(requests.length, 8, 'disabling discovery cancels an in-flight credential lookup');
+
+      await update({ url: first });
+      assert.match(await assemble(), /大阪主机/);
+      directoryName = '深圳主机';
+      assert.match(await assemble({ agent: {} }), /深圳主机/, 'another session gets its own view');
+      assert.match(await assemble(), /大阪主机/);
+      await execute({ path: '/api/v1/servers/7', method: 'PUT', json: { name: directoryName } });
+      assert.equal(renderContextSnapshot(ctx.systemPrompt.refreshContext(snapshot, context)), '');
+      assert.match(await assemble(), /深圳主机/);
+      assert.equal(requests.length, 15);
+    });
     const result = await execute({ path: '/api/v1/servers' });
     assert.equal(result.status, 200);
     assert.deepEqual(JSON.parse(result.body), { data: [{ id: 7 }] });
@@ -240,6 +319,15 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
     assert.deepEqual(requests.at(-1), { path: '/second/api/v1/servers', key: 'second-native-private-key' });
     await ctx.credentials.unset(reference(second));
     await assert.rejects(execute({ path: '/api/v1/servers' }), /key|credential|configur/i);
+    const beforeFallback = requests.length;
+    for (const source of ['env', 'project-env', 'user-env']) {
+      ctx.credentials.source = source;
+      await ctx.credentials.set(reference(second), 'ambient-fixture-key');
+      await assert.rejects(execute({ path: '/api/v1/servers' }), /key|credential|configur/i);
+    }
+    assert.equal(requests.length, beforeFallback, 'clearing a key must not silently activate a DSH environment fallback');
+    ctx.credentials.source = 'test-store';
+    await ctx.credentials.unset(reference(second));
     await update({ url: first });
     const prior = requests.length;
     await assert.rejects(execute({ path: 'https://example.test/api/v1/servers' }), /path|relative/i);
@@ -376,6 +464,7 @@ test('packed bundle loads through DSH, preserves other skills, and unloads clean
   await t.test('disabling and re-enabling cleans up the tool, broker and shell registration', async () => {
     const descriptorPath = ctx.shellEnv.collect({}).DSH_TALUS_BROKER;
     await entry.fiber.dispose();
+    assert.ok(!(await ctx.systemPrompt.assemble({ agent: {} })).contexts.some(item => item.name === 'talus:directory'));
     assert.ok(!ctx.shellEnv.list().some(variable => variable.contributor === 'talus'));
     assert.equal(ctx.tools.get('talus_request'), undefined);
     await assert.rejects(readFile(descriptorPath), { code: 'ENOENT' });

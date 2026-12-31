@@ -5,7 +5,6 @@ import { useTranslation } from "../../../i18n";
 import { useMutation } from "../../../lib/query";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Button } from "../../../components/ui/button";
-import { Logo } from "../../../components/ui/logo";
 import { apiClient } from "../../../lib/api-client";
 import { setAuthToken } from "../../../lib/auth";
 import type { LoginResponse, SetupResponse } from "../../../types/api";
@@ -82,17 +81,14 @@ export function SetupPage() {
   }, [setupMutation.error, t]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
+    <>
       {checking ? (
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <Loader2 className="mx-auto size-6 animate-spin text-muted-foreground" />
       ) : !setupNeeded ? (
         <Navigate to="/login" replace />
       ) : (
-        <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-8 shadow-elevated">
-          <div className="mb-8 text-center">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-white shadow-sm">
-              <Logo className="h-6.5 w-6.5" />
-            </div>
+        <>
+          <div className="mb-7 text-center">
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               {t("app.name")}
             </h1>
@@ -205,13 +201,13 @@ export function SetupPage() {
               )}
             </div>
 
-            <Button type="submit" disabled={setupMutation.isPending} className="w-full">
+            <Button type="submit" disabled={setupMutation.isPending} className="h-11 w-full">
               {setupMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               {setupMutation.isPending ? t("common.creating") : t("auth.createAccount")}
             </Button>
           </form>}
-        </div>
+        </>
       )}
-    </div>
+    </>
   );
 }

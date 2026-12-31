@@ -38,6 +38,7 @@ Management and monitoring use separate connections. SSH can be direct, through o
 | [frontend/src/lib](../frontend/src/lib), [types](../frontend/src/types), [i18n](../frontend/src/i18n) | Shared API/query/session helpers, data types and bilingual text |
 | [tests](../tests) | Acceptance inventory, runners and generated coverage report |
 | [skills/talus](../skills/talus) | Portable instructions for operating a running instance through its API |
+| [plugins/dsh](../plugins/dsh/README.md), [plugins/codex](../plugins/codex/README.md) | Host integrations with private credentials and copies generated from the portable skill |
 
 The model package contains both storage and response structures; it is not a standalone public API specification. Follow the handler and frontend decoder for the behavior of a particular endpoint.
 

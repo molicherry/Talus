@@ -246,7 +246,7 @@
     "loadError": "加载凭证列表失败",
     "notFound": "凭证不存在",
     "deleteTitle": "删除凭证",
-    "deleteMessage": "确定要删除此凭证吗？此操作不可撤销。",
+    "deleteMessage": "确定要删除凭证「{{name}}」吗？此操作不可撤销。",
     "ariaEdit": "编辑凭证",
     "ariaDelete": "删除凭证",
     "toast": {
@@ -259,6 +259,11 @@
     }
   },
   "dashboard": {
+    "refresh": "刷新仪表盘",
+    "refreshInterval": "每 {{seconds}} 秒自动刷新",
+    "statusFilter": "按状态筛选",
+    "results": "显示 {{count}} / {{total}} 台",
+    "summaryOther": "其他状态",
     "title": "仪表盘",
     "subtitle": "服务器概览",
     "welcome": "欢迎",
@@ -391,6 +396,12 @@
     "username": "用户名"
   },
   "header": {
+    "collapseSidebar": "折叠侧边栏",
+    "expandSidebar": "展开侧边栏",
+    "jump": "快速跳转",
+    "searchPages": "搜索页面",
+    "noPages": "未找到匹配的页面",
+    "skipToContent": "跳转到主要内容",
     "logout": "退出登录",
     "openMenu": "打开导航"
   },
@@ -480,6 +491,9 @@
     "noSample": "无采样数据"
   },
   "nav": {
+    "main": "主导航",
+    "workspace": "工作区",
+    "management": "管理",
     "dashboard": "仪表盘",
     "servers": "服务器",
     "credentials": "凭证管理",
@@ -494,6 +508,10 @@
     "goHome": "返回首页"
   },
   "server": {
+    "search": "搜索名称或主机地址",
+    "clearSearch": "清空搜索",
+    "noMatches": "未找到匹配的服务器",
+    "resetFilters": "重置筛选",
     "add": "添加服务器",
     "edit": "编辑服务器",
     "details": "服务器详情",
@@ -646,7 +664,7 @@
     "emptyState": "暂无服务",
     "loadError": "加载服务列表失败",
     "deleteTitle": "删除服务",
-    "deleteMessage": "确定要删除此服务吗？此操作不可撤销。",
+    "deleteMessage": "确定要删除服务「{{name}}」吗？此操作不可撤销。",
     "ariaEdit": "编辑 {{name}}",
     "ariaDelete": "删除 {{name}}",
     "toast": {

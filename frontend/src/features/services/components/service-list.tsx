@@ -1,7 +1,7 @@
 import { RefreshError } from "../../../components/ui/refresh-error";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Network, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 import { translateApiError } from "../../../lib/api-error";
 import { Button } from "../../../components/ui/button";
@@ -26,18 +26,18 @@ export function ServiceList() {
   const deleteMutation = useDeleteService();
   const { t } = useTranslation();
 
-  const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
 
   const handleDelete = () => {
-    if (deleteId === null || deleteMutation.isPending) return;
-    deleteMutation.mutate(deleteId, {
+    if (deleteTarget === null || deleteMutation.isPending) return;
+    deleteMutation.mutate(deleteTarget.id, {
       onSuccess: () => {
         toast.success(t("service.toast.deleted"));
-        setDeleteId(null);
+        setDeleteTarget(null);
       },
       onError: () => {
         toast.error(t("service.toast.deleteFailed"));
-        setDeleteId(null);
+        setDeleteTarget(null);
       },
     });
   };
@@ -72,14 +72,8 @@ export function ServiceList() {
       <>
         {refreshError}
         <div className="rounded-2xl border border-dashed border-border bg-card p-12 text-center">
+          <Network className="mx-auto mb-3 size-7 text-muted-foreground" />
           <p className="text-muted-foreground">{t("service.emptyState")}</p>
-          <Link
-            to="/services/new"
-            className="mt-4 inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
-          >
-            <Plus className="h-4 w-4" />
-            {t("service.add")}
-          </Link>
         </div>
       </>
     );
@@ -88,7 +82,7 @@ export function ServiceList() {
   return (
     <>
       {refreshError}
-      <TableCard>
+      <TableCard className="resource-list">
         <Table>
           <THead>
             <tr>
@@ -97,7 +91,7 @@ export function ServiceList() {
               <Th>{t("service.baseUrl")}</Th>
               <Th>{t("service.credentials")}</Th>
               <Th>{t("service.server")}</Th>
-              <Th align="right" className="sticky right-0 z-10 bg-muted sm:static">
+              <Th align="right">
                 {t("common.actions")}
               </Th>
             </tr>
@@ -106,9 +100,9 @@ export function ServiceList() {
             {services.map((service) => (
               <tr key={service.id} className="transition-colors hover:bg-muted/40">
                 <Td className="font-medium text-foreground">{service.name}</Td>
-                <Td className="text-foreground">{service.display_name || "—"}</Td>
-                <Td className="font-mono text-xs text-muted-foreground">{service.base_url}</Td>
-                <Td>
+                <Td mobileLabel={t("service.displayName")} className="text-foreground">{service.display_name || "—"}</Td>
+                <Td mobileLabel={t("service.baseUrl")} className="font-mono text-xs text-muted-foreground">{service.base_url}</Td>
+                <Td mobileLabel={t("service.credentials")}>
                   <div className="flex flex-wrap gap-1">
                     {service.credential_hints &&
                       Object.keys(service.credential_hints).map((key) => (
@@ -121,10 +115,10 @@ export function ServiceList() {
                       ))}
                   </div>
                 </Td>
-                <Td className="text-foreground">
+                <Td mobileLabel={t("service.server")} className="text-foreground">
                   {getServerName(servers ?? [], service.server_id) || t("service.noServer")}
                 </Td>
-                <Td className="sticky right-0 bg-card sm:static">
+                <Td>
                   <div className="flex items-center justify-end gap-1">
                     <button
                       type="button"
@@ -136,7 +130,7 @@ export function ServiceList() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDeleteId(service.id)}
+                      onClick={() => setDeleteTarget({ id: service.id, name: service.name })}
                       className="touch-target inline-flex items-center justify-center rounded-lg p-2 text-muted-foreground transition-colors hover:bg-danger-subtle hover:text-danger"
                       aria-label={t("service.ariaDelete", { name: service.name })}
                     >
@@ -151,13 +145,13 @@ export function ServiceList() {
       </TableCard>
 
       <ConfirmDialog
-        open={deleteId !== null}
+        open={deleteTarget !== null}
         title={t("service.deleteTitle")}
-        message={t("service.deleteMessage")}
+        message={t("service.deleteMessage", { name: deleteTarget?.name ?? "" })}
         confirmLabel={t("common.delete")}
         isPending={deleteMutation.isPending}
         onConfirm={handleDelete}
-        onCancel={() => setDeleteId(null)}
+        onCancel={() => setDeleteTarget(null)}
       />
     </>
   );

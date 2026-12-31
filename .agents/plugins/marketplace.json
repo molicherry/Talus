@@ -1,0 +1,12 @@
+{
+  "name": "talus-plugins",
+  "interface": { "displayName": "Talus" },
+  "plugins": [
+    {
+      "name": "talus",
+      "source": { "source": "local", "path": "./plugins/codex" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_USE" },
+      "category": "Developer Tools"
+    }
+  ]
+}

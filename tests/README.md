@@ -90,20 +90,36 @@ written back into `automation_status`.
 The optional DeepSeek Harness plugin is indexed as the `dsh-plugin` integration
 run and is independent of the main application's M1–M5 gates. Install its pinned
 dependencies with `npm ci --ignore-scripts` in `plugins/dsh`, then run `npm test` there; Node.js
-24.9+, npm, and `tar` are required. This packs the plugin and loads the extracted
+24.22.3 (or 26.13.1+), npm, and `tar` are required. This packs the plugin and loads the extracted
 archive through the real Cordis and DSH skill services without a model request
-or a live Talus instance. The separate **DSH plugin** CI job also runs these
-checks, including native credential updates, legacy-secret cleanup and requests
-against a local HTTPS server with a trusted test CA. It also runs the portable
+or a live Talus instance. The separate **DSH and Codex plugins** CI job also runs these
+checks, including native credential updates, legacy-secret cleanup, directory
+visibility and preference changes against a local HTTPS server with a trusted
+test CA. It also runs the portable
 skill's `node --test tests/talus-private-client.test.mjs` suite (the optional
 `talus-private-client` integration run), covering private IPC, TLS enforcement,
-bounded transfers and cancellation. These tests additionally require `openssl`.
+bounded transfers, cancellation and scoped, size-limited directory snapshots.
+These tests additionally require `openssl`.
 The same job installs the pinned official DSH CLI and pnpm in a separate scratch
 directory and runs `node scripts/install-smoke.mjs` in `plugins/dsh` with those
 tools on `PATH`. This `dsh-install-smoke` run exercises package and local-directory
-installs in clean profiles. The separate **DSH skill sync** workflow checks the
-generated skill and license on every pull request, including documentation-only
-changes. See the [plugin guide](../plugins/dsh/README.md).
+installs in clean profiles. A real agent sends two turns to a local test
+adapter. The check verifies the directory in both model requests, confirms
+that restricting the tool hides cached names, and dispatches an HTTPS tool
+request. See the [DSH guide](../plugins/dsh/README.md).
+
+The optional `codex-plugin` integration run uses Node.js 24+ and OpenSSL.
+Run `node --test tests/talus-codex.test.mjs` to check the portable plugin,
+MCP transport, transfers and both hook events with a local HTTPS fixture.
+The hook checks include refresh, concurrent sessions, credential rotation
+and cache privacy.
+The same CI job sets
+`TALUS_CODEX_CLI` to the pinned Codex executable path to also install the local
+marketplace, discover the skill and untrusted hooks and call a tool through a
+fresh Codex profile.
+No model turn or account is needed. See the [Codex guide](../plugins/codex/README.md).
+The independent **Plugin skill sync** workflow checks the skill, license and
+icon of both packages even on documentation-only pull requests.
 
 | Suite | Needs | Notes |
 | --- | --- | --- |

@@ -1,0 +1,26 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 320 320"
+  width="320"
+  height="320"
+>
+  <!-- 圆角底：与登录页瓷片同款（bg-primary #55BFF2，圆角 37.5% = 18/48，取自 radius-xl token） -->
+  <rect width="320" height="320" rx="120" fill="#55BFF2" />
+
+  <!-- 白锁：与 App 内 logo 同一套几何（258x320），小尺寸专用 65% 占比，
+       居中，T 挖空露出底色 -->
+  <g transform="translate(76.15 56) scale(0.65)">
+    <path
+      d="M62 94V54C62 28 91 14 129 14C167 14 196 28 196 54V94"
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-width="28"
+      stroke-linecap="round"
+    />
+    <path
+      d="M36 80H222A36 36 0 0 1 258 116V284A36 36 0 0 1 222 320H36A36 36 0 0 1 0 284V116A36 36 0 0 1 36 80ZM50 140H208V180H157V274H101V180H50Z"
+      fill="#FFFFFF"
+      fill-rule="evenodd"
+    />
+  </g>
+</svg>

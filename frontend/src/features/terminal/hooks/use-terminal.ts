@@ -1,10 +1,10 @@
-import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TerminalServerMessage } from "../../../types/ssh";
 import { classifyClose } from "../lib/connection-status";
+import { TerminalFit } from "../lib/terminal-fit";
 import {
   TERMINAL_FONT_SIZE_DEFAULT,
   loadFontSize,
@@ -76,7 +76,7 @@ export interface UseTerminalReturn {
 export function useTerminal(serverId: number): UseTerminalReturn {
   const terminalRef = useRef<HTMLDivElement | null>(null);
   const termInstanceRef = useRef<Terminal | null>(null);
-  const fitAddonRef = useRef<FitAddon | null>(null);
+  const fitAddonRef = useRef<TerminalFit | null>(null);
   const searchAddonRef = useRef<SearchAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -224,6 +224,7 @@ export function useTerminal(serverId: number): UseTerminalReturn {
       return;
     }
     pendingResizeRef.current = false;
+    fitAddonRef.current?.rememberSize();
     sendTerminalMessage(wsRef.current, { type: "resize", cols: term.cols, rows: term.rows });
   }, []);
 
@@ -285,7 +286,7 @@ export function useTerminal(serverId: number): UseTerminalReturn {
       allowProposedApi: true,
     });
 
-    const fitAddon = new FitAddon();
+    const fitAddon = new TerminalFit(terminalRef.current, term);
     const searchAddon = new SearchAddon();
     term.loadAddon(fitAddon);
     term.loadAddon(searchAddon);

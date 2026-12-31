@@ -14,14 +14,15 @@ test('browser credential bridge uses DSH context injection and native argument s
     assert.equal(name, 'react');
     return { createElement() {} };
   });
+  assert.ok(plugin.inject.includes('remote:credentials'));
   const calls = [];
-  let stored;
+  let stored, source = 'file';
   const native = {
     describe(...args) {
       assert.equal(args.length, 1);
       calls.push('describe');
       return { ok: true, value: Object.fromEntries(args[0].map(ref => [ref, {
-        configured: stored !== undefined, writable: true,
+        configured: stored !== undefined, writable: true, source,
       }])) };
     },
     set(...args) {
@@ -38,7 +39,7 @@ test('browser credential bridge uses DSH context injection and native argument s
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   ctx.provide('remote', { credentials: native });
-  ctx.provide('remote.credentials', native);
+  ctx.provide('remote:credentials', native);
   ctx.provide('locale', { register() { return () => {}; } });
   ctx.provide('configForms', { get() {}, describe() {} });
   ctx.provide('slots', {
@@ -54,7 +55,10 @@ test('browser credential bridge uses DSH context injection and native argument s
   const status = await bridge.describe('TALUS_TEST', signal);
   assert.equal(status.configured, true);
   assert.ok(!JSON.stringify(status).includes('synthetic-private-key'));
+  for (source of ['env', 'project-env', 'user-env']) {
+    assert.equal((await bridge.describe('TALUS_TEST', signal)).configured, false);
+  }
   await bridge.unset('TALUS_TEST', signal);
   assert.equal(stored, undefined);
-  assert.deepEqual(calls, ['describe', 'set', 'describe', 'unset']);
+  assert.deepEqual(calls, ['describe', 'set', 'describe', 'describe', 'describe', 'describe', 'unset']);
 });

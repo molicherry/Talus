@@ -1,0 +1,79 @@
+/* Opt in for inventories with a name first and actions last. Numeric and
+   time-series tables keep their ordinary horizontal comparison layout. */
+.resource-list {
+  container: resource-list / inline-size;
+}
+
+.resource-list .cell-label {
+  display: none;
+}
+
+.resource-list td {
+  overflow-wrap: anywhere;
+}
+
+@container resource-list (width < 46rem) {
+  .resource-list table,
+  .resource-list tbody {
+    display: block;
+  }
+
+  .resource-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .resource-list tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem 0.5rem;
+    padding: 0.875rem 1rem 1rem;
+  }
+
+  .resource-list td {
+    min-width: 0;
+    padding: 0;
+  }
+
+  .resource-list td:first-child {
+    grid-column: 1;
+    font-weight: 600;
+    text-align: left;
+  }
+
+  .resource-list td:last-child {
+    grid-area: 1 / 2;
+  }
+
+  .resource-list td:has(.cell-label) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .resource-list .cell-label {
+    display: block;
+    font: 500 0.75rem/1.5 var(--font-sans);
+    color: var(--color-muted-foreground);
+  }
+
+  /* The API key list has four actions. Keep the entire first line for its name. */
+  .resource-list tr:has(.row-actions) td:first-child,
+  .resource-list td.row-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .resource-list td.row-actions {
+    border-top: 1px solid var(--color-border);
+    padding-top: 0.5rem;
+  }
+}

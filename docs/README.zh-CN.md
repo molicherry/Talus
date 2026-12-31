@@ -87,6 +87,20 @@ docker compose up -d --build
 
 新数据库请在 `/setup` 输入独立的 `BOOTSTRAP_TOKEN`、用户名和至少 8 位的密码创建管理员。普通登录不会创建账户；初始化令牌为空时关闭初始化，已有账户仍可正常登录。空库未配置令牌时，启动日志会明确告警，`/setup` 显示配置提示而不展示无法提交的表单。`GET /api/v1/auth/setup` 同时返回 `needed` 和 `bootstrap_enabled`。初始化发现与提交独立限流为每 IP 每分钟30次，不占用登录配额。初始化完成后从部署配置移除 `BOOTSTRAP_TOKEN` 并重启 Hub。不要复用 JWT 或凭据加密主密钥，也不要在 URL 中传递初始化令牌。
 
+### 控制台导航
+
+点击顶栏的侧栏按钮可折叠或展开桌面导航，浏览器会记住选择。切换时保留未提交的表单，
+已连接的终端会自动调整大小，保持当前会话。窗口较窄时可用菜单按钮打开导航抽屉。
+浏览器默认字号越大，导航就越早切换为抽屉。
+
+点击**快速跳转**或按 **Ctrl+K**（Mac 使用 **⌘K**）搜索当前账号可访问的页面，
+用方向键选择并按回车进入。编辑器和远程终端保留各自的快捷键。
+页面和抽屉动画遵循系统的“减少动态效果”设置。
+
+在**仪表盘**中点击状态数量即可筛选服务器。“其他状态”包含检测中和状态未知的节点。
+再次点击已选状态或点击服务器总数可恢复全部状态。仪表盘和服务器列表都支持按名称或主机地址搜索，
+筛选在浏览器本地执行，自动刷新后继续生效。卡片上的“终端”按钮可直接进入对应服务器的终端。
+
 ### 4. 添加服务器
 
 1. 进入 **Credentials**（凭证）→ **Add Credential**（添加凭证），保存 SSH 用户名及密码或私钥。
@@ -173,7 +187,7 @@ Talus 附带一个可移植的 [agent skill](../skills/talus/SKILL.md)，通过 
 确认 SSH 主机指纹。需要调用外部服务时，在 **服务** 中登记服务、凭据和使用指南。
 
 为 Talus 提供**宿主代理可以访问的 HTTPS 地址**，并使用该宿主信任的证书。已有 HTTP
-部署需先配置 TLS，例如通过反向代理，再使用此 skill 或 dsh 插件。代理不跟随重定向，
+部署需先配置 TLS，例如通过反向代理，再使用此 skill、Codex 或 dsh 插件。代理不跟随重定向，
 也不会跳过证书校验。AI 执行环境还须能够连接本地代理的 socket；远程或云端 worker
 需要其执行环境内的代理，不能直接使用你电脑上的本地 socket。
 
@@ -197,7 +211,7 @@ Talus 附带一个可移植的 [agent skill](../skills/talus/SKILL.md)，通过 
 创建凭据或服务、确认主机指纹等操作仍需 Web UI，详见
 [skill 权限说明](../skills/talus/SKILL.md#authentication-and-permissions)。
 
-只将此页面提供的 API 密钥填写到宿主代理配置或 dsh 插件凭据表单中。它与管理员密码、
+只将此页面提供的 API 密钥填写到宿主代理配置、Codex 插件的隐藏提示或 dsh 凭据表单中。它与管理员密码、
 SSH 凭据及 Hub 的 `JWT_SECRET` 是不同的配置。不要将密钥粘贴到 AI 对话中。
 
 管理员可以在 **API Keys → 编辑权限** 中修改现有密钥的操作权限和服务器范围，调用方继续使用原密钥。密钥管理（含列表、创建、删除和查看原文）统一要求管理员 JWT；API Key 不能自行修改权限。
@@ -209,6 +223,9 @@ SSH 凭据及 Hub 的 `JWT_SECRET` 是不同的配置。不要将密钥粘贴到
 升级保留已有权限和只有哈希的旧密钥，无需重新签发。完全缺少 scopes 列的旧数据库使用固定兼容基线：服务器读取、执行、终端、指标读取、凭据读取和服务读取。已有 NULL/空 scopes 不会被填入默认权限；已删除服务器的 ID 不会变成全部服务器授权。旧的 `services:read` 自动补权已退役，即使缺少旧迁移标记，也保留现存权限；启动日志会提示需要检查的密钥 ID，按需手动勾选服务读取权限。升级前停止旧 Hub 并保留数据库与原 master key；不要直接回退到会自动补权或不支持终端撤权的旧程序。
 
 ### 3. 安装完整 skill
+
+使用 Codex 或 DeepSeek Harness 时，直接按下方对应的插件说明安装即可。
+两个插件都包含完整技能和宿主工具。其他客户端可使用下面的独立安装方式，避免重复加载。
 
 从本仓库或下载的源码压缩包中取得 `skills/talus/`，按 AI 工具的技能加载机制安装
 整个目录：
@@ -229,10 +246,29 @@ talus/
 应用仓库的其余文件。安装后重新加载技能或开启新会话；更新整个目录时，将宿主凭据
 保存在该目录之外。
 
+#### Codex
+
+[本地 Codex 插件](../plugins/codex/README.zh-CN.md)内置完整技能和 stdio MCP 服务。
+准备好 Node.js 24+ 和支持本地市场的 Codex CLI，在可信终端进入仓库根目录，
+将示例地址替换为实际的 Talus HTTPS 地址后运行以下命令。
+
+```bash
+codex plugin marketplace add .
+codex plugin add talus@talus-plugins
+node ./plugins/codex/server.mjs configure https://talus.example.com
+```
+
+在隐藏提示中输入密钥，再开启 Codex 新会话。使用 `talus:talus` 技能和
+`talus_request` 调用 API，用 `talus_transfer_setup` 传输二进制文件。
+可跳过第 4 步的独立代理配置。
+如需在本地会话[自动加载名称](../plugins/codex/README.zh-CN.md#可选的自动名称加载)，
+请在 `/hooks` 或 **设置 → Hooks** 中查看两个 Talus 钩子。
+信任后，所有符合条件的会话都会向模型提供权限内的服务器和服务名称。
+
 #### DeepSeek Harness（dsh）
 
 [Talus 的 DeepSeek Harness 插件](../plugins/dsh/README.zh-CN.md)内置宿主代理。
-使用 Node.js 24.9.0+ 和 DSH 0.2.2-rc.1，在仓库根目录运行：
+使用 Node.js `^24.22.3 || >=26.13.1` 和 DSH 0.4.0-rc.2，在仓库根目录运行：
 
 ```bash
 npm ci --ignore-scripts --prefix ./plugins/dsh
@@ -244,7 +280,9 @@ dsh plugin --profile web add ./plugins/dsh
 通过 HTTPS 或 localhost 打开 dsh 页面，在 **插件页 → Talus** 填写 HTTPS 地址和 API 密钥并保存。
 密钥由 dsh credentials 服务持有；模型使用 `talus_request`，二进制传输使用随包助手。
 保存后即对后续请求生效，无需重新安装或重启。dsh 用户无需手动启动代理。
-DSH 插件 API 仍为预览版本；本插件声明的兼容范围为 `~0.2.2-rc.1`。
+DSH 插件 API 仍为预览版本；本插件声明的兼容范围为 `~0.4.0-rc.2`。
+插件默认向模型[提供权限内的服务器和服务名称](../plugins/dsh/README.zh-CN.md#自动加载名称)，
+可在 **插件页 → Talus** 关闭。
 
 ### 4. 为其他 AI 工具配置宿主代理
 
@@ -284,8 +322,8 @@ Talus HTTPS 目标添加认证头。Windows 管道及文件权限取决于继承
 保留在宿主。修改独立代理凭据时，由用户在可信终端重新执行 `configure` 命令；
 后续请求会读取更新后的文件。如果重启代理，使用新输出的描述文件路径。
 
-`TALUS_URL`、`TALUS_API_KEY` 仍是旧外部客户端可能使用的约定；此 skill 和 dsh 插件
-不再读取或导出它们。Talus 后端保持原有 API key 认证，不引入签名协议。
+`TALUS_URL`、`TALUS_API_KEY` 仍是旧外部客户端可能使用的约定；此 skill 和两个插件
+均不读取或导出它们。Talus 后端保持原有 API key 认证，不引入签名协议。
 Hub 部署 `.env` 与供节点访问的 `AGENT_HUB_URL` 不负责代理配置。仅限所属用户的文件
 权限不等于加密，也不构成同用户进程间的强隔离：如果模型能以宿主同一用户任意执行代码、
 读取凭据目录，要实现更强边界仍需 OS keychain 存储或分账号、权限隔离。
@@ -302,7 +340,7 @@ node "$TALUS_REQUEST" --broker "$TALUS_BROKER" \
 ```
 
 服务器列表需要 `servers:read`，返回 `{"data":[...]}`；`{"data":[]}` 也是有效结果。
-仅服务权限的密钥可用 `/api/v1/services` 验证 `services:read`。在 dsh 中，让模型通过
+仅服务权限的密钥可用 `/api/v1/services` 验证 `services:read`。在 Codex 或 dsh 中，让模型通过
 `talus_request` 发出相同请求即可，提示中无需提供密钥或手动配置代理路径。
 
 确认 AI 会话已加载 `talus`，再输入：
@@ -318,6 +356,7 @@ node "$TALUS_REQUEST" --broker "$TALUS_BROKER" \
 | --- | --- |
 | 找不到 skill、助手或参考文档 | 安装完整 `talus/` 目录，并在当前会话中加载。 |
 | 代理不可用 | 请宿主用户启动代理并提供当前描述文件路径；不要检查私有凭据。 |
+| Codex 缺少工具或凭据 | 按[插件安装和私有配置说明](../plugins/codex/README.zh-CN.md#安装)检查，再开启新会话。 |
 | dsh 缺少凭据 | 在 **插件页 → Talus** 填写，不要粘贴到聊天中。 |
 | dsh 页面无法保存凭据 | 通过 HTTPS 或 localhost 打开 dsh；非回环主机上的 HTTP 页面不是安全浏览器上下文。 |
 | HTTP 地址或 TLS 证书被拒绝 | 部署 HTTPS 并修正证书或宿主信任配置；不要关闭校验。 |

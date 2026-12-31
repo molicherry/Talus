@@ -15,97 +15,99 @@
 @variant dark (&:where(.dark, .dark *));
 
 :root {
-  --radius: 0.625rem;
+  color-scheme: light;
+  --radius: 0.4375rem;
+  --color-sidebar-muted: #91A7C3;
 
-  --color-background: #FAFBFC;
-  --color-foreground: #111827;
+  --color-background: #F5F7FB;
+  --color-foreground: #122035;
   --color-card: #FFFFFF;
-  --color-card-foreground: #111827;
+  --color-card-foreground: #122035;
   --color-card-elevated: #FFFFFF;
 
-  --color-primary: #55BFF2;
-  /* Chart series colours: informative graphics need >= 3:1 against the
-     card background, which the light accent blue does not reach. */
+  --color-primary: #1762D4;
+  /* Informative chart graphics need at least 3:1 contrast against the card. */
   --color-chart-1: #2563EB;
   --color-chart-2: #047857;
   --color-chart-3: #B45309;
   --color-chart-4: #B91C1C;
-  --color-primary-foreground: #0A2E4D;
-  --color-primary-hover: #3AAEE8;
-  --color-primary-subtle: #EFF6FF;
-  --color-link: #0369A1;
-  --color-link-hover: #075985;
+  --color-primary-foreground: #FFFFFF;
+  --color-primary-hover: #124FAA;
+  --color-primary-subtle: #EAF2FF;
+  --color-link: #1359B8;
+  --color-link-hover: #0D448F;
 
-  --color-secondary: #F3F4F6;
-  --color-secondary-foreground: #374151;
+  --color-secondary: #EAF0F8;
+  --color-secondary-foreground: #33435C;
 
-  --color-muted: #F3F4F6;
-  --color-muted-foreground: #6B7280;
+  --color-muted: #EFF3F8;
+  --color-muted-foreground: #56677E;
 
-  --color-border: #E5E7EB;
-  --color-border-hover: #D1D5DB;
-  --color-input: #E5E7EB;
-  --color-ring: #0369A1;
+  --color-border: #DFE6F0;
+  --color-border-hover: #B9C9DE;
+  --color-input: #C9D4E3;
+  --color-ring: #1464CA;
 
-  --color-success: #059669;
-  --color-success-subtle: #D1FAE5;
-  --color-warning: #D97706;
-  --color-warning-subtle: #FEF3C7;
-  --color-danger: #DC2626;
-  --color-danger-subtle: #FEE2E2;
+  --color-success: #047C5D;
+  --color-success-subtle: #DEF7EE;
+  --color-warning: #A65509;
+  --color-warning-subtle: #FFF2D9;
+  --color-danger: #C72D49;
+  --color-danger-subtle: #FDE8ED;
 
-  --color-sidebar: #FFFFFF;
-  --color-sidebar-foreground: #374151;
-  --color-sidebar-active: #EFF6FF;
-  --color-sidebar-active-foreground: #1E40AF;
-  --color-sidebar-border: #E5E7EB;
+  --color-sidebar: #101D32;
+  --color-sidebar-foreground: #BCCCE2;
+  --color-sidebar-active: #1D4168;
+  --color-sidebar-active-foreground: #F5FAFF;
+  --color-sidebar-border: #263953;
 
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.06);
-  --shadow-elevated: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
-  --shadow-dropdown: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 1px 2px rgb(28 51 80 / 4%), 0 4px 12px rgb(28 51 80 / 2%);
+  --shadow-elevated: 0 4px 10px -4px rgb(34 63 99 / 8%), 0 18px 42px -14px rgb(34 63 99 / 14%);
+  --shadow-dropdown: 0 3px 8px rgb(24 46 78 / 6%), 0 12px 32px rgb(24 46 78 / 12%);
 }
 
 .dark {
-  --color-background: #0F1115;
-  --color-foreground: #F3F4F6;
-  --color-card: #181A20;
-  --color-card-foreground: #F3F4F6;
-  --color-card-elevated: #1F2128;
+  color-scheme: dark;
+  --color-background: #0C1421;
+  --color-foreground: #E9EFF8;
+  --color-card: #131F31;
+  --color-card-foreground: #E9EFF8;
+  --color-card-elevated: #182537;
 
-  --color-primary: #55BFF2;
+  --color-primary: #6BC9FF;
   --color-chart-1: #55BFF2;
   --color-chart-2: #10B981;
   --color-chart-3: #F59E0B;
   --color-chart-4: #F87171;
-  --color-primary-foreground: #0A2E4D;
-  --color-primary-hover: #7ED2F8;
-  --color-primary-subtle: #1E3A8A;
-  --color-link: #7ED2F8;
-  --color-link-hover: #BAE6FD;
+  --color-primary-foreground: #071D35;
+  --color-primary-hover: #95D8FF;
+  --color-primary-subtle: #183453;
+  --color-link: #85CDFF;
+  --color-link-hover: #BBE6FF;
 
-  --color-secondary: #272A30;
-  --color-secondary-foreground: #D1D5DB;
+  --color-secondary: #24344B;
+  --color-secondary-foreground: #DAE5F3;
 
-  --color-muted: #272A30;
-  --color-muted-foreground: #9CA3AF;
+  --color-muted: #1E2E43;
+  --color-muted-foreground: #A5B6CE;
 
-  --color-border: #272A30;
-  --color-border-hover: #374151;
-  --color-input: #272A30;
-  --color-ring: #7ED2F8;
+  --color-border: #293A51;
+  --color-border-hover: #465E7B;
+  --color-input: #39506E;
+  --color-ring: #7BCBFF;
 
-  --color-success: #10B981;
-  --color-success-subtle: #064E3B;
-  --color-warning: #F59E0B;
-  --color-warning-subtle: #78350F;
-  --color-danger: #EF4444;
-  --color-danger-subtle: #7F1D1D;
+  --color-success: #41D7AE;
+  --color-success-subtle: #103E38;
+  --color-warning: #F7BD61;
+  --color-warning-subtle: #47331F;
+  --color-danger: #FF879A;
+  --color-danger-subtle: #4A2432;
 
-  --color-sidebar: #181A20;
-  --color-sidebar-foreground: #D1D5DB;
-  --color-sidebar-active: #1E3A8A;
-  --color-sidebar-active-foreground: #BFDBFE;
-  --color-sidebar-border: #272A30;
+  --color-sidebar: #0B1627;
+  --color-sidebar-foreground: #B9C9DF;
+  --color-sidebar-active: #1B3D5F;
+  --color-sidebar-active-foreground: #EFF8FF;
+  --color-sidebar-border: #22334A;
 
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24), 0 1px 3px rgba(0, 0, 0, 0.18);
   --shadow-elevated: 0 4px 6px -1px rgba(0, 0, 0, 0.30), 0 2px 4px -2px rgba(0, 0, 0, 0.20);
@@ -113,7 +115,7 @@
 }
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --color-background: var(--color-background);
   --color-foreground: var(--color-foreground);
   --color-card: var(--color-card);
@@ -140,6 +142,7 @@
   --color-danger: var(--color-danger);
   --color-danger-subtle: var(--color-danger-subtle);
   --color-sidebar: var(--color-sidebar);
+  --color-sidebar-muted: var(--color-sidebar-muted);
   --color-sidebar-foreground: var(--color-sidebar-foreground);
   --color-sidebar-active: var(--color-sidebar-active);
   --color-sidebar-active-foreground: var(--color-sidebar-active-foreground);
@@ -183,7 +186,7 @@ body {
   }
 }
 
-/* Keep the brand fill light; links and focus indicators use their own contrast. */
+/* Links and focus indicators use their own contrast. */
 :where(a, button, [tabindex]):focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
@@ -199,4 +202,78 @@ body {
     min-width: 2.75rem;
     min-height: 2.75rem;
   }
+}
+
+@layer base {
+  :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"])) {
+    cursor: pointer;
+  }
+
+  :where(input, textarea, select) {
+    transition: border-color 150ms, box-shadow 150ms, background-color 150ms;
+  }
+
+  :where(h1, h2, h3) {
+    text-wrap: balance;
+  }
+}
+
+.brand-tile {
+  background: linear-gradient(145deg, #64d4fa, #279de9);
+  box-shadow: inset 0 1px 1px #ffffff4d, 0 4px 14px #149af333;
+}
+
+.sidebar-surface {
+  background-image: radial-gradient(ellipse 20rem 34rem at 0 0, #2a69ad26, transparent);
+  color-scheme: dark;
+}
+
+#mobile-navigation > div > div:first-child {
+  margin: 0;
+  padding: 0.625rem 1.125rem;
+  align-items: center;
+  border-bottom: 1px solid var(--color-sidebar-border);
+}
+
+#mobile-navigation button {
+  color: var(--color-sidebar-foreground);
+}
+
+#mobile-navigation button:hover {
+  background-color: #ffffff1a;
+}
+
+.public-layout {
+  background-image:
+    radial-gradient(ellipse 42rem 30rem at 50% 40%, color-mix(in srgb, var(--color-primary) 8%, transparent), transparent),
+    radial-gradient(circle, color-mix(in srgb, var(--color-muted-foreground) 13%, transparent) 0.85px, transparent 1px);
+  background-size: 100% 100%, 22px 22px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu-enter,
+  .sidebar-tooltip,
+  dialog[open] {
+    animation: surface-in 150ms ease-out;
+  }
+
+  dialog[open]::backdrop {
+    animation: backdrop-in 160ms ease-out;
+  }
+
+  #mobile-navigation[open] {
+    animation: drawer-in 200ms cubic-bezier(0.2, 0.75, 0.25, 1);
+  }
+}
+
+@keyframes surface-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+@keyframes backdrop-in {
+  from { opacity: 0; }
+}
+
+@keyframes drawer-in {
+  from { transform: translateX(-100%); }
 }

@@ -18,9 +18,17 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        background: #fafbfc;
+        background: #f5f7fb;
         color: #111827;
         font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .dark #boot {
+        background: #0c1421;
+        color: #e9eff8;
+      }
+      .dark #boot button {
+        background: #182537;
+        border-color: #35455f;
       }
       #boot .spinner {
         width: 24px;
@@ -52,6 +60,9 @@
         font: inherit;
         cursor: pointer;
       }
+      @media (prefers-reduced-motion: reduce) {
+        #boot .spinner { animation: none; }
+      }
       @keyframes boot-spin {
         to {
           transform: rotate(360deg);
@@ -73,13 +84,22 @@
     </div>
     <script>
       (function () {
+        // Resolve the saved appearance before the first paint, including public routes.
+        var theme, language;
+        try {
+          theme = localStorage.getItem("talus-theme");
+          language = localStorage.getItem("i18nextLng");
+        } catch (_) {}
+        var dark = theme === "dark" || (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
         var boot = document.getElementById("boot");
         var root = document.getElementById("root");
 
         // Localise without any bundle, then keep the loading state. There is
         // deliberately NO timeout: a slow network must not look like a failure.
         if (boot) {
-          var zh = (navigator.language || "").toLowerCase().indexOf("zh") === 0;
+          var zh = language === "zh-CN" || (language !== "en" && (navigator.language || "").toLowerCase().indexOf("zh") === 0);
+          document.documentElement.lang = zh ? "zh-CN" : "en";
           var title = boot.querySelector("#boot-title");
           var message = boot.querySelector("#boot-message");
           var retry = boot.querySelector("#boot-retry");

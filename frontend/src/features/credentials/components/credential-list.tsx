@@ -1,5 +1,5 @@
 import { RefreshError } from "../../../components/ui/refresh-error";
-import { Pencil, Trash2 } from "lucide-react";
+import { KeyRound, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -17,18 +17,18 @@ export function CredentialList() {
   const { data: credentials, isLoading, isError, error, isFetching, refetch } = useCredentials();
   const deleteMutation = useDeleteCredential();
 
-  const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
 
   const handleDelete = () => {
-    if (deleteId === null || deleteMutation.isPending) return;
-    deleteMutation.mutate(deleteId, {
+    if (deleteTarget === null || deleteMutation.isPending) return;
+    deleteMutation.mutate(deleteTarget.id, {
       onSuccess: () => {
         toast.success(t("credential.toast.deleted"));
-        setDeleteId(null);
+        setDeleteTarget(null);
       },
       onError: () => {
         toast.error(t("credential.toast.deleteFailed"));
-        setDeleteId(null);
+        setDeleteTarget(null);
       },
     });
   };
@@ -65,6 +65,7 @@ export function CredentialList() {
       <>
         {refreshError}
         <div className="rounded-2xl border border-dashed border-border bg-card p-12 text-center">
+          <KeyRound className="mx-auto mb-3 size-7 text-muted-foreground" />
           <p className="text-muted-foreground">{t("credential.emptyState")}</p>
         </div>
       </>
@@ -74,7 +75,7 @@ export function CredentialList() {
   return (
     <>
       {refreshError}
-      <TableCard>
+      <TableCard className="resource-list">
         <Table>
           <THead>
             <tr>
@@ -82,7 +83,7 @@ export function CredentialList() {
               <Th>{t("credential.authType")}</Th>
               <Th>{t("credential.username")}</Th>
               <Th>{t("credential.fingerprint")}</Th>
-              <Th align="right" className="sticky right-0 z-10 bg-muted sm:static">
+              <Th align="right">
                 {t("common.actions")}
               </Th>
             </tr>
@@ -93,7 +94,7 @@ export function CredentialList() {
                 <Td className="font-medium text-foreground">
                   {credential.name || `#${credential.id}`}
                 </Td>
-                <Td>
+                <Td mobileLabel={t("credential.authType")}>
                   <span
                     className={cn(
                       "inline-flex rounded-full px-2 py-0.5 text-xs font-medium",
@@ -107,9 +108,9 @@ export function CredentialList() {
                       : t("credential.privateKeyAuth")}
                   </span>
                 </Td>
-                <Td className="text-foreground">{credential.username}</Td>
-                <Td className="text-muted-foreground">{credential.key_fingerprint ?? "—"}</Td>
-                <Td className="sticky right-0 bg-card sm:static">
+                <Td mobileLabel={t("credential.username")} className="text-foreground">{credential.username}</Td>
+                <Td mobileLabel={t("credential.fingerprint")} className="text-muted-foreground">{credential.key_fingerprint ?? "—"}</Td>
+                <Td>
                   <div className="flex items-center justify-end gap-1">
                     <Link
                       to={`/credentials/${credential.id}/edit`}
@@ -120,7 +121,7 @@ export function CredentialList() {
                     </Link>
                     <button
                       type="button"
-                      onClick={() => setDeleteId(credential.id)}
+                      onClick={() => setDeleteTarget({ id: credential.id, name: credential.name || `#${credential.id}` })}
                       className="touch-target inline-flex items-center justify-center rounded-lg p-2 text-muted-foreground transition-colors hover:bg-danger-subtle hover:text-danger"
                       aria-label={t("credential.ariaDelete")}
                     >
@@ -135,13 +136,13 @@ export function CredentialList() {
       </TableCard>
 
       <ConfirmDialog
-        open={deleteId !== null}
+        open={deleteTarget !== null}
         title={t("credential.deleteTitle")}
-        message={t("credential.deleteMessage")}
+        message={t("credential.deleteMessage", { name: deleteTarget?.name ?? "" })}
         confirmLabel={t("common.delete")}
         isPending={deleteMutation.isPending}
         onConfirm={handleDelete}
-        onCancel={() => setDeleteId(null)}
+        onCancel={() => setDeleteTarget(null)}
       />
     </>
   );
