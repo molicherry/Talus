@@ -1223,6 +1223,19 @@ try {
   await test(
     "landscape phones keep the toolbar and terminal visible",
     async ({ page, goto }) => {
+      // Measure touch targets mid-fade even on machines that load the terminal slowly.
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.addInitScript(() => {
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (...args) {
+          const animation = animate.apply(this, args);
+          if (this.classList.contains("page-content")) {
+            animation.pause();
+            animation.currentTime = animation.effect.getTiming().duration / 2;
+          }
+          return animation;
+        };
+      });
       await goto("/servers/1/terminal");
       await until(async () => (await socketCount(page)) === 1, "one socket");
       await page.evaluate(() => window.__ws.last().deliver({ type: "connected" }));
@@ -1235,14 +1248,20 @@ try {
       const surfaceBox = await surface(page).boundingBox();
       assert.ok(surfaceBox.height > 120, `terminal height ${surfaceBox.height}`);
       assert.equal(await page.getByTestId("terminal-more").count(), 1);
-      // A landscape phone is still a touch device: the primary control keeps its 44px
-      // target even though the viewport is wider than the density breakpoint (F10).
       // 667px crosses the density breakpoint, so the desktop toolbar is the one on
       // screen - and it is still a touch device, so its controls keep 44px (F10).
-      const disconnect = await page.getByRole("button", { name: "Disconnect" }).boundingBox();
+      const button = page.getByRole("button", { name: "Disconnect" });
+      const disconnect = await button.boundingBox();
       assert.ok(disconnect.height >= 44, `Disconnect height ${disconnect.height} in landscape`);
       const search = await page.getByRole("button", { name: "Search" }).boundingBox();
       assert.ok(search.height >= 44 && search.width >= 44, `Search ${search.height}x${search.width} in landscape`);
+      const opacity = await page.locator(".page-content").evaluate((content) => {
+        const value = Number(getComputedStyle(content).opacity);
+        for (const animation of content.getAnimations()) animation.finish();
+        return value;
+      });
+      assert.ok(opacity > 0 && opacity < 1, "touch navigation still fades in");
+      assert.deepEqual(await button.boundingBox(), disconnect, "the touch target stays in place during the fade");
     },
     { viewport: { width: 667, height: 375 }, mobile: true },
   );

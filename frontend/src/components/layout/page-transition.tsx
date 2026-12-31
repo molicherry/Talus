@@ -18,8 +18,9 @@ export function PageTransition({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const element = container.current;
     if (!element?.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    // Keep hash targets at their measured scroll position throughout the transition.
-    const start = window.location.hash ? "none" : "translateY(6px)";
+    // Keep touch controls and hash destinations at their final position during the fade.
+    const fadeOnly = Boolean(window.location.hash) || window.matchMedia("(pointer: coarse)").matches;
+    const start = fadeOnly ? "none" : "translateY(6px)";
     const animation = element.animate(
       [{ opacity: 0.35, transform: start }, { opacity: 1, transform: "none" }],
       { duration: 200, easing: "cubic-bezier(0.2, 0.75, 0.25, 1)" },
