@@ -1,5 +1,7 @@
 # Windows Server 监控
 
+[中文首页](README.zh-CN.md) · [English](windows-monitoring.md) · [配置步骤](#在哪里配置) · [故障排查](#故障排查) · [卸载说明](#卸载回执与重试)
+
 Talus 提供 Windows amd64 原生 Agent。添加服务器后，Hub 通过 OpenSSH/SFTP
 自动安装 Agent；Agent 作为 Windows 服务开机启动，主动通过 WSS/HTTPS 上报。
 正常采集不占用 SSH 会话，也不要求在 Windows 上开放额外的监控端口。
@@ -32,6 +34,17 @@ Talus 提供 Windows amd64 原生 Agent。添加服务器后，Hub 通过 OpenSS
 HTTPS 和 WebSocket，不能只允许交互式 SSH 账号访问 Hub。
 若 WSS 不可用，Agent 会尝试 HTTPS 上报。
 
+### 只读环境检查
+
+在 Windows 节点的 Windows PowerShell 中执行以下检查，替换示例地址。预期为 64 位系统、Windows PowerShell 5.1 或更高版本、两个服务都在运行，且 Hub 返回 `ok`。此请求验证当前登录用户的网络和证书信任情况。服务账号的实际连接情况还需在**系统设置**的节点监控状态中确认。
+
+```powershell
+[Environment]::Is64BitOperatingSystem
+$PSVersionTable.PSVersion
+Get-Service -Name sshd, Schedule
+(Invoke-RestMethod -Uri 'https://talus.example.com/healthz' -TimeoutSec 15).data.status
+```
+
 ## 安装、升级和删除
 
 - 服务名：`Talus-Agent-<安装 ID>`，以 LocalSystem 运行，自动启动，并配置故障重启。
@@ -52,9 +65,9 @@ HTTPS 和 WebSocket，不能只允许交互式 SSH 账号访问 Hub。
 | --- | --- |
 | 平台不支持 | 是否为 x64 Windows，SSH 默认 shell 能否执行 `powershell.exe` |
 | Windows 服务管理不可用 | SSH 登录是否具有管理员权限；PowerShell、任务计划程序是否可用；ProgramData 是否为可写的本地目录 |
-| 上传失败 | SFTP 子系统是否启用，SSH 路线是否能传文件 |
+| 上传失败 | 检查 SFTP 子系统和[已保存的 SSH 路线](operations.zh-CN.md#ssh-连接方式) |
 | 校验失败 | 上传是否被安全软件拦截或修改；不要跳过哈希校验 |
-| 健康检查失败 | Windows 服务能否访问配置的 Hub HTTPS 地址、证书链是否受本机信任、反向代理是否允许 Agent 路径 |
+| 健康检查失败 | Windows 服务能否访问配置的 Hub HTTPS 地址、证书链是否受本机信任、[反向代理](deployment.zh-CN.md#https-与反向代理访问)是否允许 Agent 路径 |
 | 单项指标错误 | 性能计数器、磁盘访问或系统 API 是否可用；不会用 0 代替失败的采集值 |
 
 ## 开发验证
@@ -62,7 +75,7 @@ HTTPS 和 WebSocket，不能只允许交互式 SSH 账号访问 Hub。
 `backend/build/agents.sh` 同时产出 Linux amd64/arm64 和 Windows amd64 文件；Hub
 启动时检查全部清单、大小、哈希和 ELF/PE 架构，缺少 Windows 文件也会失败。
 
-Windows 管理员终端中可运行：
+在 Windows 管理员 PowerShell 中，从仓库根目录运行以下命令。
 
 ```powershell
 cd backend
@@ -87,7 +100,7 @@ Hub 删除提交后短暂检查卸载回执；仍在等待时记录 Info，本�
 在管理员 PowerShell 中检查原安装位置的回执（使用实际安装 ID 和原 ProgramData）：
 
 ```powershell
-$installId = '<安装 ID>'
+$installId = '<installation ID>'
 $root = Join-Path $env:ProgramData 'Talus-Agent'
 $name = 'Talus-Agent-' + $installId
 Get-Content -LiteralPath (Join-Path $root ($name + '.remove.json'))
@@ -113,7 +126,7 @@ Get-ScheduledTaskInfo -TaskName ($name + '-Remove')
 由下载脚本删除。HTTP 路径不可用时可回退 SFTP；HTTP 429/503 和已保存新增字节的
 中断会保留进度，在 30 秒后重试。读取同时受空闲上限及剩余传输预算约束，以便在
 SSH 取消前返回进度结果。公共传输、队列和重试规则见
-[监控 Agent 升级](README.zh-CN.md#监控-agent-升级)。
+[监控 Agent 升级](operations.zh-CN.md#监控-agent-升级)。
 
 ## 更换操作系统或 ProgramData
 

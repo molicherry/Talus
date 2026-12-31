@@ -1,10 +1,14 @@
 # Talus 的 Codex 插件
 
-[English](README.md)
+[English](README.md) · [安装](#安装) · [名称加载](#可选的自动名称加载) · [请求工具](#请求和凭据) · [更新](#更新和卸载)
 
-本地插件内置 [Talus 技能](skills/talus/SKILL.md)、文件传输助手和两个 MCP 工具。
-需要 Node.js 24+ 和支持本地插件市场的 Codex（用 `codex plugin --help` 确认），
-无需安装 npm 依赖。CI 使用官方 CLI 0.180.0 进行验证。
+**Talus 的 Codex 插件 0.2.1** 内置 [Talus 技能](skills/talus/SKILL.md)、文件传输助手和两个 MCP 工具。需要 Node.js 24+，无需安装 npm 依赖。用 `codex plugin --help` 确认支持本地插件市场。CI 使用 Codex CLI 0.180.0 验证。
+
+| 任务 | 使用方式 |
+| --- | --- |
+| 列出服务器、查看指标或发送小型 JSON 请求 | `talus_request` |
+| 传输二进制、恢复上传或保存大响应 | `talus_transfer_setup` 和同一宿主上的内置 Node.js 助手 |
+| 开始会话时带入获准查看的名称 | [可选钩子](#可选的自动名称加载) |
 
 ## 安装
 
@@ -17,6 +21,8 @@ codex plugin add talus@talus-plugins
 codex plugin list --marketplace talus-plugins
 ```
 
+检查列表中是否有 `talus@talus-plugins`，状态是否为 `installed, enabled`，以及**插件**版本是否符合预期。这一步验证本地安装，下一步再验证能否访问 Hub。
+
 在 **Talus → API 密钥** 创建专用密钥，只勾选所需权限和服务器。首次只读验证可只勾选
 `servers:read`，查看监控时再加 `metrics:read`。把示例地址换成实际的 Talus HTTPS 地址，
 保留反向代理路径前缀，省略 `/api/v1`，然后运行以下命令。
@@ -28,7 +34,9 @@ node ./plugins/codex/server.mjs configure https://talus.example.com
 在终端的隐藏提示中输入密钥。请勿把密钥放进聊天、命令参数、环境变量或插件目录。
 重启 Codex 或开启新会话，可用下面的请求验证连接。
 
-> 请用 talus:talus 技能和 talus_request 列出我的服务器及其状态。
+> 请用 talus:talus 技能和 talus_request 实际列出我的服务器及其状态，不执行 SSH 命令。
+
+`GET /api/v1/servers` 成功返回即验证通过，空列表也有效。只有服务权限时改查 `GET /api/v1/services`。公开版本接口和缓存中的名称无法验证密钥。
 
 如果看不到工具，检查插件是否启用、Codex 能否在 PATH 中找到 `node`，以及管理员是否允许
 本地插件和 stdio MCP 服务。
@@ -70,9 +78,18 @@ node ./plugins/codex/server.mjs configure https://talus.example.com
 
 ## 更新和卸载
 
-保留本地插件市场目录。从 0.1.0 升级时，完整替换插件目录，避免旧版
-`plugins/codex/plugin.json` 覆盖新隐藏清单。重新运行 `codex plugin add talus@talus-plugins`，
-检查有变更的钩子并开启新会话。如需卸载插件和移除本地市场，运行以下命令。
+升级 Hub 和更新本地插件是两步独立操作。仅界面变化无需重装。要使用[助手断点续传](skills/talus/references/files.md#resume-an-upload)或[命令结果检查](skills/talus/SKILL.md#execute-a-command)，请先更新已登记的本地市场目录，保持原路径和两个隐藏目录。从 0.1.0 升级时完整替换插件目录，避免残留的 `plugins/codex/plugin.json` 覆盖新清单。
+
+```bash
+codex plugin add talus@talus-plugins
+codex plugin list --marketplace talus-plugins
+```
+
+确认安装版本，复核有变更的钩子，开启新会话并再次执行只读请求。仅更换密钥时，在可信终端重新运行 `configure` 即可。
+
+### 卸载
+
+执行以下命令可移除插件和本地市场。
 
 ```bash
 codex plugin remove talus@talus-plugins

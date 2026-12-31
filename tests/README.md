@@ -1,12 +1,17 @@
 # Tests
 
-For toolchain installation, a local Hub and an isolated test database, start with the [development guide](../docs/development.md) ([简体中文](../docs/development.zh-CN.md)). This document owns the test inventory, acceptance gates and execution-evidence rules.
+[Home](../README.md) · [简体中文](README.zh-CN.md) · [Development environment](../docs/development.md) · [Gates](#running) · [Plugins](#suites) · [Coverage report](coverage.md)
 
-`tests/` is the central inventory for every test case. It does **not** replace
-the language-native runners: Go keeps its in-package `*_test.go` (so white-box
-tests can reach unexported identifiers), and the frontend keeps its
-`frontend/tests/` Node/Playwright suites. This directory adds a single
-machine-readable manifest, a deterministic human report, and one entry point.
+Run commands from the repository root. Start with `bash tests/run.sh --list` to inspect registered runs. For a specific change use the [verification table](../docs/development.md#verification).
+
+| Goal | Command or entry point |
+| --- | --- |
+| Check documentation | `git diff --check`, `node tests/render-coverage.mjs --check` and `bash tests/static/adapters-removed.sh --repo`. Check relative links separately. |
+| Verify acceptance tooling and release rules | `node --test tests/coverage-tools.test.mjs tests/release-policy.test.mjs` |
+| Test the frontend with Node and a mock API | [Frontend test guide](../frontend/tests/README.md) |
+| Test the broker, Codex or DSH | [Plugin suites](#suites) with local HTTPS fixtures |
+| Validate a phase | [Prepare an isolated database](../docs/development.md#isolated-database-tests) for M1–M4 or use [native Windows](#windows-monitoring-coverage) for M5 |
+| Read a previous result | Use the execution record for the commit in `tests/.artifacts/`. The generated coverage report describes implemented cases. |
 
 ## Single machine source
 
@@ -34,6 +39,16 @@ node tests/render-coverage.mjs --check   # CI: fail on drift
 
 ## Running
 
+Choose one gate for your change. For M1–M4 point `TEST_DATABASE_URL` at an [isolated TimescaleDB instance](../docs/development.md#isolated-database-tests) before you start.
+
+| Phase | Coverage | Additional requirements |
+| --- | --- | --- |
+| M1 | Inventory, static checks, migration, setup, session revocation, service discovery and credential injection | Local Hub and upstream fixtures started by the tests |
+| M2 | Race detection and real HTTP, WebSocket and SSH handlers | Permission to create temporary databases and a controlled SSH peer |
+| M3 | Monitoring, agent deployment, charts and final image | Docker, arm64 execution or emulation, Chromium |
+| M4 | Frontend, running Hub, database and SSH peer | Chromium, Go, Node.js and curl. The tests start local services. |
+| M5 | Service and scheduled task lifecycle | [Native Windows administrator session](#windows-monitoring-coverage) |
+
 ```bash
 bash tests/run.sh --gate M1                               # pre-registered phase gate (recommended)
 bash tests/run.sh --gate M2                               # isolated DB, race, real HTTP/WS/SSH terminal chain
@@ -46,11 +61,11 @@ bash tests/run.sh --suite e2e --phase M4
 bash tests/run.sh --list                                  # list runs and gates
 ```
 
-`--suite` without `--phase` is strict: it blocks on every required item mapped to
+`--suite` without `--phase` checks every required item mapped to
 a selected run, across all phases. Pass `--phase` to scope the blocking rule to
 one phase's requirements. Use `--gate` for normal phase verification.
 
-Fail-closed rules enforced before any runner starts:
+### What counts as a pass
 
 1. `coverage.json` must validate: schema, unique ids, real requirement ids,
    referenced runs, existing implementation paths and Go test symbols, statuses, commands, and
@@ -76,23 +91,24 @@ Fail-closed rules enforced before any runner starts:
    A same-named test in another file cannot satisfy the check. Filtering required
    UI scenarios is rejected; zero executed cases do not count as passing.
 
-Each invocation writes `tests/.artifacts/exec-<execution_id>.json` (selector,
-commit, timestamps, per-run status, environment). That file is a **run result**
-and is never written back into `automation_status`.
-
-`automation_status` describes the implementation, not a run: an implemented
-case that was not executed is still `implemented`. "Not run / no evidence" is a
-**run result** recorded in `tests/.artifacts/exec-<execution_id>.json`, never
-written back into `automation_status`.
+Each invocation writes `tests/.artifacts/exec-<execution_id>.json` with the selector, commit, timestamps, per-run status and environment. Check that record before claiming a pass. A case can remain `implemented` in `automation_status` even when a particular invocation skipped it or has no evidence.
 
 ## Suites
 
-The optional DeepSeek Harness plugin is indexed as the `dsh-plugin` integration
-run and is independent of the main application's M1–M5 gates. Install its pinned
-dependencies with `npm ci --ignore-scripts` in `plugins/dsh`, then run `npm test` there; Node.js
-24.22.3 (or 26.13.1+), npm, and `tar` are required. This packs the plugin and loads the extracted
-archive through the real Cordis and DSH skill services without a model request
-or a live Talus instance. The separate **DSH and Codex plugins** CI job also runs these
+Run these from the repository root with Node.js 24.22.3, OpenSSL and `tar`. Install the DSH dependencies before testing that plugin.
+
+```bash
+node plugins/codex/scripts/sync-skills.mjs --check
+node plugins/dsh/scripts/sync-skills.mjs --check
+node --test tests/talus-private-client.test.mjs
+node --test tests/talus-codex.test.mjs
+npm ci --ignore-scripts --prefix plugins/dsh
+npm --prefix plugins/dsh test
+```
+
+The Codex CLI check requires `TALUS_CODEX_CLI` to point to the executable. For DSH installation checks place the pinned CLI and pnpm on `PATH` and run `node plugins/dsh/scripts/install-smoke.mjs`. See the [CI setup](../.github/workflows/ci.yml) for tool versions.
+
+The optional `dsh-plugin` integration run is independent of M1–M5. It packs the plugin and loads the extracted archive through the real Cordis and DSH skill services without a model request or a live Talus instance. The separate **DSH and Codex plugins** CI job also runs these
 checks, including native credential updates, legacy-secret cleanup, directory
 visibility and preference changes against a local HTTPS server with a trusted
 test CA. It also runs the portable
@@ -196,8 +212,7 @@ M4 also covers `REQ-10` / `TC-10-*`: the real Hub settings API and restart,
 atomic database/audit persistence, immutable runtime snapshots, retention
 confirmation, live login limits, and the settings browser flow. The native
 Go suite runs these backend tests; `ui-charts` includes the settings browser
-suite. See [系统参数与配置位置](../docs/system-settings.zh-CN.md) for the
-configuration contract.
+suite. See [system settings](../docs/system-settings.md) for the configuration contract.
 
 ## Windows monitoring coverage
 

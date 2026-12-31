@@ -1,9 +1,16 @@
 # Release 与 Tag 规范
 
-[English](releasing.md)
+[中文首页](README.zh-CN.md) · [English](releasing.md) · [准备发布](#准备发布) · [审核与发布](#审核与发布) · [失败恢复](#失败恢复)
 
 维护者从已合并到 `main` 的提交创建 Tag。CI 发布版本镜像并生成 Release 草稿，
 人工审核并发布 Release 后，工作流将同一镜像 digest 推进到 `latest`。
+
+| 目标 | 操作入口 |
+| --- | --- |
+| 更新已有实例 | [备份并升级 Hub](deployment.zh-CN.md#升级-hub) |
+| 在 PR 里说明改动 | [用中文或英文填写用户可见的发布说明](#pr-中的发布说明) |
+| 发布 Hub 镜像 | 选择[标签类型](#版本与标签)，核对提交并完成下方的审核流程。 |
+| 更新已安装的 AI 插件 | 参阅[组件升级对照表](ai.zh-CN.md#该更新哪个组件)。发布 Hub 镜像不会替换本地插件。 |
 
 ## 必需的 Agent 制品
 
@@ -65,7 +72,7 @@ Windows amd64 Agent 和匹配的 manifest；缺少 Windows 可执行文件会导
 
    Tag 校验、发布策略回归、前后端、M1–M4、Windows Server 2022 和 2025 上的原生 M5、
    Docker 验收和 CodeQL 全部通过后，CI 才会发布 `ghcr.io/molicherry/talus:v0.12.0`。
-   M5 需在管理员会话中运行，命令与前提见 [Windows 监控测试说明](../tests/README.md#windows-monitoring-coverage)。
+   M5 需在管理员会话中运行，命令与前提见 [Windows 监控测试说明](../tests/README.zh-CN.md#windows-监控覆盖)。
    镜像包含 Linux amd64/arm64，
    来自 Docker 门禁导出的 OCI 归档。`release-image.json` 记录 Tag 对象、提交、
    镜像 digest 和 CI 运行 ID；正式版和 RC 的草稿自动附上此文件。test 到此完成。
@@ -205,7 +212,7 @@ Hub 缓存 GitHub Release 完整正文，前端按界面语言选择内容；切
 无需额外请求 GitHub。正文渲染标题、列表、粗体、代码和链接等 Markdown，
 禁用原始 HTML 和图片，仅允许 HTTPS 链接，不自动翻译。
 “前往 GitHub”打开含双语全文的原始 Release 页面。
-检查及缓存周期见[新版本提示](README.zh-CN.md#新版本提示)。
+检查及缓存周期见[新版本提示](deployment.zh-CN.md#新版本提示)。
 
 ## 仓库配置
 

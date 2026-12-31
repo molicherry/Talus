@@ -1,8 +1,13 @@
 # 开发指南
 
-[English](development.md) | 简体中文
+[中文首页](README.zh-CN.md) · [English](development.md) · [架构](architecture.zh-CN.md) · [验证](#验证) · [启动排错](#常见启动问题)
 
-本文说明从新检出的仓库到本地启动的步骤，以及如何为改动选择检查。模块职责见[架构说明](architecture.zh-CN.md)，部署和参数语义由 [README](README.zh-CN.md#配置项)维护，完整测试约定见 [tests/README.md](../tests/README.md)。
+| 目标 | 从这里开始 |
+| --- | --- |
+| 在本机运行完整应用 | [Compose](#首次通过-compose-启动) |
+| 分别迭代 Go 和 React，使用 Vite 热更新 | [分开启动](#分别运行后端和前端) |
+| 提交前检查变更 | [选择测试](#验证)并查看[验收门禁](../tests/README.zh-CN.md) |
+| 配置部署环境 | [部署指南](deployment.zh-CN.md)和[系统设置](system-settings.zh-CN.md) |
 
 ## 环境要求
 
@@ -19,54 +24,41 @@
 
 ## 首次通过 Compose 启动
 
-从新检出的仓库开始：
+按[源码快速开始](README.zh-CN.md#快速开始)完成管理员初始化。使用独立的开发环境 `.env`，暂时不需要监控时留空 `AGENT_HUB_URL`。首次打开空仪表盘是正常现象。[启动检查](deployment.zh-CN.md#启动检查)包含健康、版本和初始化状态。
+
+Compose 会构建当前代码，后续改动需要重新构建。在仓库根目录运行以下命令。
 
 ```bash
-git clone https://github.com/molicherry/Talus.git
-cd Talus
-cp .env.example .env
-openssl rand -hex 32
-openssl rand -hex 32
-openssl rand -hex 32
+docker compose up -d --no-deps --build --wait hub
+docker compose logs --tail 80 hub
 ```
 
-编辑 `.env`：设置 `DB_PASSWORD`，将两次独立生成的值分别填入 `VPSMANAGER_MASTER_KEY` 和 `JWT_SECRET`。复用数据库时应保留这些值。`.env` 已被 Git 忽略，不要提交。尚不需要监控时保持 `AGENT_HUB_URL` 为空。
-
-新数据库须在启动 Compose 前将第三个独立随机值填入 `.env` 的 `BOOTSTRAP_TOKEN`；已有账户无需初始化令牌。
-
-```bash
-docker compose up -d --build
-docker compose logs -f hub
-```
-
-在另一个终端检查健康状态和版本：
-
-```bash
-curl --fail http://localhost:8080/healthz
-curl --fail http://localhost:8080/api/v1/version
-```
-
-打开 `http://localhost:8080`。新数据库须另生成独立的 `BOOTSTRAP_TOKEN` 写入 `.env`，在 `/setup` 输入该令牌创建管理员，密码至少八个字符。初始化后移除令牌并重启；已有账户无需令牌。普通登录不创建账户；空仪表盘是正常结果。添加真实节点还需要 SSH 凭据和明确的主机指纹确认，见[添加服务器](README.zh-CN.md#4-添加服务器)。
-
-Compose 会构建源码，但不会监听文件变化。修改后执行 `docker compose up -d --no-deps --build hub` 重建 Hub。`docker compose stop` 保留数据库；需要保留数据时不要执行 `down -v`。
+使用 `docker compose stop` 保留数据库。需要保留数据时避免执行 `down -v`。添加真实节点前先[核对 SSH 主机指纹](README.zh-CN.md#4-添加服务器)。
 
 ## 分别运行后端和前端
 
-此方式用于 Go 迭代和 Vite 热更新。以下示例均从仓库根目录开始。若 Compose Hub 已占用 8080，先停止该服务；下面的开发数据库与 Compose 数据卷独立。
+每段命令都从仓库根目录开始。如果 Compose Hub 占用 8080，先停止该服务。请用**独立的开发副本**按[本地配置说明](README.zh-CN.md#2-配置)填写四个独立的十六进制随机值，包括初始化这个独立数据库所需的令牌。下文会在 Bash 中执行 `.env` 的内容，只能加载自己创建并检查过的文件。不要提交该文件。
 
 ### 1. 启动开发数据库
 
 ```bash
-docker run -d --name talus-dev-db \
-  -p 127.0.0.1:54329:5432 \
-  -e POSTGRES_USER=talus_dev \
-  -e POSTGRES_PASSWORD=talus_dev_local \
-  -e POSTGRES_DB=talus_dev \
-  timescale/timescaledb:latest-pg16
-docker exec talus-dev-db pg_isready -U talus_dev -d talus_dev
+(
+  set -e
+  source ./.env
+  POSTGRES_PASSWORD="${DB_PASSWORD:?}" docker run -d --name talus-dev-db \
+    -p 127.0.0.1:54329:5432 \
+    -e POSTGRES_USER=talus_dev -e POSTGRES_PASSWORD -e POSTGRES_DB=talus_dev \
+    timescale/timescaledb:latest-pg16
+)
 ```
 
-等待 `pg_isready` 显示接受连接。示例凭据仅用于这个绑定本机回环地址的开发数据库。已有容器通过 `docker start talus-dev-db` 复用，不要重复以同名执行 `docker run`。这里没有配置命名卷，替换容器不会自动复用原数据；需要跨容器更换保留数据库时，使用 Compose 的命名卷。
+重复以下检查，直到数据库开始接受连接。
+
+```bash
+docker exec talus-dev-db pg_isready -h 127.0.0.1 -U talus_dev -d talus_dev
+```
+
+以后使用 `docker start talus-dev-db` 启动已有容器。替换容器不会自动复用原数据，需要持久保留数据库时请使用 Compose 的命名卷。
 
 ### 2. 构建全部监控 Agent
 
@@ -79,30 +71,33 @@ sh backend/build/agents.sh dev bin/agents
 
 ### 3. 启动 Hub
 
-使用前面配置的 `.env`。其中的值须符合 Bash 赋值语法，包含 shell 特殊字符时应加引号。只加载自己可信的本地配置；Go 进程不会自动读取 `.env`。
+独立进程需要显式传入环境变量。下面在子 shell 中加载配置，仅用于本次启动。
 
 ```bash
-set -a
-source .env
-set +a
-export DATABASE_URL='postgres://talus_dev:talus_dev_local@127.0.0.1:54329/talus_dev?sslmode=disable'
-export AGENT_ARTIFACTS_DIR="$(pwd)/backend/bin/agents"
-export PORT=8080
-unset STATIC_DIR
-(cd backend && go run ./cmd/server)
+(
+  set -ea
+  source ./.env
+  set +a
+  export DATABASE_URL="postgres://talus_dev:$DB_PASSWORD@127.0.0.1:54329/talus_dev?sslmode=disable"
+  export AGENT_ARTIFACTS_DIR="$(pwd)/backend/bin/agents"
+  export PORT=8080
+  unset STATIC_DIR
+  cd backend
+  go run ./cmd/server
+)
 ```
 
-这里显式指定开发容器的连接串；`.env` 中的 `DB_PASSWORD` 由 Compose 使用，不参与此连接串。针对已有数据库重启时保留原主密钥。Go 代码修改后重新启动 `go run`，项目没有配置后端自动重载。按前述方式检查 `/healthz` 和 `/api/v1/version`。
+独立 Hub 在指定端口监听所有网络接口。请在隔离开发机上运行并限制入站访问。在另一个终端[检查健康和版本](deployment.zh-CN.md#启动检查)。改动 Go 代码后重新启动该进程，保留原数据库和主密钥。
 
 ### 4. 在另一个终端启动 Vite
 
 ```bash
 cd frontend
 npm ci
-VITE_API_BASE_URL=http://localhost:8080 npm run dev -- --host 127.0.0.1
+VITE_API_BASE_URL=http://127.0.0.1:8080 npm run dev -- --host 127.0.0.1
 ```
 
-打开 Vite 输出的地址。`VITE_API_BASE_URL` 是 Hub 基础地址，不含 `/api/v1` 或末尾斜杠；REST 请求和终端 WebSocket 都使用它。Vite 没有配置 API 代理，省略此值会将请求发到前端服务器。修改环境变量后须重启 Vite。
+打开 Vite 输出的地址。新数据库在该地址的 `/setup` 页面完成初始化，清空 `.env` 中的 `BOOTSTRAP_TOKEN` 后重新启动 Go 进程。`VITE_API_BASE_URL` 是 Hub 基础地址，不含 `/api/v1` 或末尾斜杠；REST 请求和终端 WebSocket 都使用它。Vite 没有配置 API 代理，省略此值会将请求发到前端服务器。修改环境变量后须重启 Vite。
 
 远程开发环境应使用浏览器可访问的 Hub 地址；浏览器里的 `localhost` 指向浏览器所在机器。被监控节点还需要独立可达的 `AGENT_HUB_URL`。数据库中的已保存设置优先于环境变量，改环境变量却不生效时应检查系统设置。
 
@@ -122,7 +117,7 @@ VITE_API_BASE_URL=http://localhost:8080 npm run dev -- --host 127.0.0.1
 | --- | --- |
 | Go 行为 | 用 `gofmt -w` 格式化改动文件，在 `backend/` 运行相关包或用例的 `go test`，按需运行 `go vet ./...`、`go build ./...` |
 | 数据库、鉴权、迁移或并发 | 配置隔离的 `TEST_DATABASE_URL`，运行相关测试及 M1/M2/M4 门禁；并发改动使用 `go test -race` |
-| 通用技能或插件 | 修改通用技能后，用 Node 分别运行两个插件的 `scripts/sync-skills.mjs`，再加 `--check` 检查并执行[插件测试](../tests/README.md#suites) |
+| 通用技能或插件 | 修改通用技能后，用 Node 分别运行两个插件的 `scripts/sync-skills.mjs`，再加 `--check` 检查并执行[插件测试](../tests/README.zh-CN.md#测试套件) |
 | 前端逻辑或 API 解码 | `(cd frontend && npm run lint && npm test && npm run build)` |
 | 用户交互、终端、文件或设置 | 用 `(cd frontend && npx playwright install --with-deps chromium)` 安装 Chromium；运行 `(cd frontend && npm run test:ui)` 或对应的已记录浏览器套件 |
 | Agent 产物或监控 | 构建并验证 Agent，运行相关 M3/M4 检查；原生 Windows 生命周期改动还需要 M5 |
@@ -134,16 +129,25 @@ CI 还使用 [backend/.golangci.yml](../backend/.golangci.yml) 运行 golangci-l
 
 ### 隔离数据库测试
 
-在开发容器中单独创建测试库，只需创建一次：
+在上面的开发容器中单独创建测试库，创建命令只需执行一次。
 
 ```bash
 docker exec talus-dev-db createdb -U talus_dev talus_test
-export TEST_DATABASE_URL='postgres://talus_dev:talus_dev_local@127.0.0.1:54329/talus_test?sslmode=disable'
-bash tests/run.sh --list
-bash tests/run.sh --gate M1
 ```
 
-先安装前端依赖。测试账号需要 `CREATEDB` 和安装 TimescaleDB 扩展的权限；启动测试创建独立临时数据库，其他测试使用临时 schema。不要指向生产库。M3 还需要镜像构建能力，包括 arm64 执行或模拟；浏览器门禁需要 Chromium。选择 M1–M5 或套件前阅读 [tests/README.md](../tests/README.md)。执行记录写入 `tests/.artifacts/`；`tests/coverage.md` 描述已经实现的覆盖，不代表某次运行通过。
+然后从同一开发副本执行检查。
+
+```bash
+(
+  set -e
+  source ./.env
+  export TEST_DATABASE_URL="postgres://talus_dev:$DB_PASSWORD@127.0.0.1:54329/talus_test?sslmode=disable"
+  bash tests/run.sh --list
+  bash tests/run.sh --gate M1
+)
+```
+
+先安装前端依赖。测试账号需要 `CREATEDB` 和安装 TimescaleDB 扩展的权限；启动测试创建独立临时数据库，其他测试使用临时 schema。不要指向生产库。M3 还需要镜像构建能力，包括 arm64 执行或模拟；浏览器门禁需要 Chromium。选择 M1–M5 或套件前阅读 [测试手册](../tests/README.zh-CN.md)。执行记录写入 `tests/.artifacts/`；`tests/coverage.md` 描述已经实现的覆盖，不代表某次运行通过。
 
 ## 修改流程
 
@@ -156,9 +160,9 @@ bash tests/run.sh --gate M1
 
 ## 文档归属
 
-README 负责产品入门，本文负责开发环境，架构文档负责职责、数据流和需要长期保持的安全约定，测试和发布指南负责各自流程。其他位置引用这些说明，避免复制维护清单。命令、默认值、支持平台须对照脚本和实现核实。已完成的实施计划保留在 PR/Git 历史中，长期有效的决策归入维护中的指南。PR 保存发布说明素材，GitHub Release 草稿负责发布前的汇总和审核。
+[README](README.zh-CN.md) 负责产品入门。使用步骤归入[部署](deployment.zh-CN.md)、[控制台操作](operations.zh-CN.md)或 [AI 接入](ai.zh-CN.md)。参数清单由[系统设置](system-settings.zh-CN.md)维护，长期设计决策归入[架构说明](architecture.zh-CN.md)，实施历史保留在 Git 中。保持源码和镜像 Compose 的映射一致。通用技能变化后，从共享源同步两个插件。独立安装的插件手册应能脱离源码仓库使用。
 
-中英文页面应涵盖相同流程、命令和限制，并互相链接。语言测试只校验翻译键，不检查 Markdown 翻译完整性或事实正确性。CI 目前通过路径过滤跳过纯文档改动，尚无自动的双语正文或通用 Markdown 链接检查；这些检查需在本地完成，不能描述为已有 CI 能力。
+中英文需覆盖相同的命令和限制，并互相链接。语言测试只覆盖产品文案，Markdown 链接和含义需在本地核对。普通 PR 只改 Markdown、`docs/` 和许可证时，[主要 CI](../.github/workflows/ci.yml) 会按路径过滤跳过。[插件工作流](../.github/workflows/dsh-skill-sync.yml)独立运行。
 
 ## 常见启动问题
 

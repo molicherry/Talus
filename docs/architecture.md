@@ -1,22 +1,35 @@
 # Architecture
 
-English | [简体中文](architecture.zh-CN.md)
+[Home](../README.md) · [简体中文](architecture.zh-CN.md) · [Source map](#source-map) · [Permission checks](#requests-permissions-and-auditing) · [Verification](#choosing-verification)
 
 Talus is a self-hosted, single-user server manager. A React application talks to a Go Hub backed by PostgreSQL with TimescaleDB. The Hub manages Linux hosts through SSH/SFTP and installs resident monitoring agents on Linux and Windows. Windows monitoring does not imply full Windows terminal or file-browser support.
 
 ## Runtime paths
 
 ```mermaid
-flowchart LR
-    UI[React browser UI] -->|REST and terminal WebSocket| Hub[Go Hub]
-    Caller[API-key client] -->|Scoped REST requests| Hub
+flowchart TB
+    UI[React UI] -->|REST + WebSocket| Hub[Go Hub]
+    Tool[AI tool] -->|Tool call or IPC| Host[Plugin host or broker]
+    Host -->|Scoped HTTPS| Hub
+    Caller[API clients] -->|Scoped REST| Hub
     Hub --> DB[(PostgreSQL + TimescaleDB)]
-    Hub -->|SSH/SFTP management and deployment| Node[Managed server]
-    Agent[Resident agent on node] -->|Outbound WSS / HTTPS| Hub
-    Hub -->|HTTP relay with credential injection| Upstream[Registered service]
+    Hub -->|SSH / SFTP| Node[Managed server]
+    Agent[Resident agent] -->|Outbound WSS / HTTPS| Hub
+    Hub -->|HTTP relay| Upstream[Registered service]
+    style Hub fill:#164e85,color:#ffffff,stroke:#164e85
 ```
 
 Management and monitoring use separate connections. SSH can be direct, through one SSH jump host, or through SOCKS5. Resident agents call the configured Hub URL independently of that route. Service relay calls the registered service URL from the Hub; assigning a service to a server supplies authorization scope, not an SSH tunnel.
+
+### Technology stack
+
+| Layer | Technology |
+| ------- | ----------- |
+| Backend | Go, [chi](https://github.com/go-chi/chi), [GORM](https://gorm.io), [gorilla/websocket](https://github.com/gorilla/websocket), [golang-jwt](https://github.com/golang-jwt/jwt) |
+| Frontend | React 19, TypeScript, [Vite](https://vite.dev), [Tailwind CSS](https://tailwindcss.com), [xterm.js](https://xtermjs.org) |
+| Database | PostgreSQL 16 + [TimescaleDB](https://www.timescale.com) |
+| Monitoring Agent | Go + [gopsutil](https://github.com/shirou/gopsutil) |
+| Deployment | Docker Compose |
 
 ## Source map
 
@@ -46,9 +59,9 @@ The model package contains both storage and response structures; it is not a sta
 
 [cmd/server/main.go](../backend/cmd/server/main.go) is the composition root. Before serving requests, it validates deployment configuration and all required agent artifacts, prepares database schemas and migrations, loads stored settings, and migrates encrypted records. Failure stops startup. Background workers and HTTP start only after initialization succeeds.
 
-Runtime settings merge database overrides over deployment environment values and defaults. Services consume runtime snapshots; existing operations retain their captured budgets, while capacity allocations require restart. Settings writes and their audit details commit together. The [README configuration reference](../README.md#configuration) owns the parameter list; [system settings](system-settings.zh-CN.md) provides the detailed Chinese reference.
+Runtime settings merge database overrides over deployment environment values and defaults. Services consume runtime snapshots; existing operations retain their captured budgets, while capacity allocations require restart. Settings writes and their audit details commit together. See [system settings](system-settings.md) for the parameter list and apply modes.
 
-Preserve the master key with the database. A schema or encryption change must account for existing records and restart behavior; changing an image tag alone is not a safe database rollback. See the [upgrade procedure](../README.md#docker-upgrades-and-encrypted-data).
+Preserve the master key with the database. A schema or encryption change must account for existing records and restart behavior; changing an image tag alone is not a safe database rollback. See the [upgrade procedure](deployment.md#upgrade-the-hub).
 
 ## Requests, permissions and auditing
 
@@ -57,6 +70,15 @@ An ordinary API request enters [router.go](../backend/internal/server/router.go)
 JWT token versions and API-key permission revisions coordinate authentication with ongoing terminal sessions. Permission edits preserve a key's secret; rotation changes it. New endpoints must explicitly integrate with the existing authorization rules instead of relying on frontend visibility.
 
 JSON handlers use the shared response/error envelope and stable reason codes. Downloads and service relay have their own binary or upstream responses. Usage history records bounded operation metadata and results; secret reveals have dedicated authorization, rate limiting and auditing. Secrets, command contents and file contents must not leak into ordinary listings or operation logs. Follow the existing handler/service path when adding a new operation.
+
+### Where to check an access decision
+
+| Question | First place to look |
+| --- | --- |
+| Is the endpoint public or authenticated? | [Route registration](../backend/internal/server/router.go) and the separate agent authenticator |
+| Can this key run the action on this server? | [Scope middleware](../backend/internal/server/middleware/scope.go), then handler and service checks for the selected resource |
+| How is the AI request authenticated? | The [host configuration](ai.md) provides a scoped key. The [broker](../skills/talus/scripts/broker.mjs) binds local helper calls to that HTTPS destination. |
+| Did a remote command finish? | [Command results](ai.md#check-command-results) distinguish HTTP status, SSH exit, truncation and unknown outcomes. |
 
 ### API-key invariants
 
@@ -69,7 +91,7 @@ The implemented permission-editing, rotation and migration work was reviewed in 
 - [Permission schema preparation](../backend/internal/repository/apikey_permissions.go) runs before AutoMigrate to distinguish an absent scopes column from existing empty permissions. Only an absent column receives the frozen legacy baseline; existing null/empty scopes are not filled from today's defaults. Malformed permission data stops startup. The old `services:read` backfill is retired without granting permissions again, including after restarts or restoration of its migration marker.
 - Permission preparation, ciphertext migration and owner backfill are independent. Legacy hash-only keys remain usable without recoverable plaintext; rotation creates a new recoverable secret. Database and master-key backups remain necessary for upgrade recovery.
 
-The [README API-key reference](../README.md#2-create-an-api-key) owns user-facing operations; the handler, service and repository own request and persistence behavior. Migration, transaction and terminal tests remain registered in [the acceptance inventory](../tests/coverage.md).
+The [API key guide](ai.md#create-an-api-key) covers user-facing operations. The handler, service and repository own request and persistence behavior. Migration, transaction and terminal tests remain registered in [the acceptance inventory](../tests/coverage.md).
 
 ## Remote operations
 
@@ -83,7 +105,7 @@ Browser terminals use WebSocket protocol `talus.terminal.v2`; authentication is 
 
 Production wiring constructs `ResidentMonitor`. It reconciles agent installation and settings; it does not execute an SSH command for every sample. The service package also retains the older `MonitorService` collection path and its tests; its presence is not evidence that production uses SSH sampling.
 
-Installers retain one node owner across separate transfer and activation pools. SSH supervises bootstrap commands and SFTP transfers; nodes can pull immutable, digest-addressed artifacts from the Hub using their existing node credentials. Private content caches survive retries, support byte-range resumption and are verified before activation. The artifact route uses the node authenticator rather than administrator/API-key scopes and does not update monitoring presence. Installation budgets, queue bounds and retry behavior are maintained in [Monitoring agent upgrades](../README.md#monitoring-agent-upgrades).
+Installers retain one node owner across separate transfer and activation pools. SSH supervises bootstrap commands and SFTP transfers; nodes can pull immutable, digest-addressed artifacts from the Hub using their existing node credentials. Private content caches survive retries, support byte-range resumption and are verified before activation. The artifact route uses the node authenticator rather than administrator/API-key scopes and does not update monitoring presence. Installation budgets, queue bounds and retry behavior are maintained in [Monitoring agent upgrades](operations.md#monitoring-agent-upgrades).
 
 Agents collect locally, retain pending samples in a durable outbox, and report with node-specific credentials over WSS with HTTPS fallback. Acknowledgement follows transactional, deduplicated storage. The UI separately displays connection, collection and persisted-data freshness; one healthy dimension does not establish the others. Metrics history queries use bounded raw or rollup aggregation; see [Monitoring API](../skills/talus/references/metrics.md).
 

@@ -1,11 +1,14 @@
 # Talus for Codex
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Install](#install) · [Name lookup](#optional-automatic-name-lookup) · [Requests](#how-requests-work) · [Update](#update-or-remove)
 
-This local plugin bundles the [Talus skill](skills/talus/SKILL.md), its file
-transfer helper and two MCP tools. It runs on Node.js 24+ with no npm install.
-Use a Codex installation with local marketplace support (`codex plugin --help`).
-CI checks the official CLI 0.180.0.
+**Talus for Codex 0.2.1** bundles the [Talus skill](skills/talus/SKILL.md), a file transfer helper and two MCP tools. It runs on Node.js 24+ without an npm install. Check for local marketplace support with `codex plugin --help`. CI uses Codex CLI 0.180.0.
+
+| Task | Use |
+| --- | --- |
+| List servers, check metrics or issue a small JSON request | `talus_request` |
+| Transfer binary files, resume an upload or save a large response | `talus_transfer_setup` and the bundled Node.js helper on the same host |
+| Include scoped names when a conversation starts | [Optional hooks](#optional-automatic-name-lookup) |
 
 ## Install
 
@@ -19,10 +22,12 @@ codex plugin add talus@talus-plugins
 codex plugin list --marketplace talus-plugins
 ```
 
+Look for `talus@talus-plugins`, `installed, enabled` and the intended **plugin** version. This verifies local installation. The next step verifies access to the Hub.
+
 In **Talus → API Keys**, create a key with the fewest scopes and servers needed.
 For a first read-only check, select just `servers:read`. To read monitoring
 data, add `metrics:read`. Replace the example with the HTTPS base URL of your
-instance, including any reverse proxy prefix, without `/api/v1`:
+instance, including any reverse proxy prefix, without `/api/v1`.
 
 ```bash
 node ./plugins/codex/server.mjs configure https://talus.example.com
@@ -30,9 +35,11 @@ node ./plugins/codex/server.mjs configure https://talus.example.com
 
 Enter the key at the hidden terminal prompt. Keep it out of chat, command
 arguments, environment variables and the plugin directory. Restart Codex or
-open a new session. Try asking:
+open a new session. Try a read-only request.
 
-> Use the talus:talus skill and talus_request to list my servers and their status.
+> Use the talus:talus skill and talus_request to fetch my servers and their status. Do not run SSH commands.
+
+A successful response from `GET /api/v1/servers` verifies access even when its list is empty. A service-only key can check `GET /api/v1/services` instead. A public version response or a cached name cannot verify the key.
 
 If tools are missing, check that the plugin is enabled, `node` is on Codex's
 PATH, and your administrator allows local plugins and stdio MCP servers.
@@ -87,11 +94,18 @@ tools work independently if hooks are unavailable or left untrusted.
 
 ## Update or remove
 
-Keep the catalog directory available. Replace the old plugin directory in
-full when upgrading from 0.1.0. Its root `plugins/codex/plugin.json` can
-shadow the new hidden manifest. Run `codex plugin add talus@talus-plugins`
-again, review changed hooks and start a new session.
-To uninstall the plugin and remove its local catalog:
+Hub updates and local plugin updates are separate. A UI-only change needs no reinstall. To use the [resumable helper](skills/talus/references/files.md#resume-an-upload) or [command-result checks](skills/talus/SKILL.md#execute-a-command), update the registered marketplace directory first. Keep its original path and both hidden directories. When upgrading from 0.1.0, replace the plugin directory in full because a leftover `plugins/codex/plugin.json` can shadow the new manifest.
+
+```bash
+codex plugin add talus@talus-plugins
+codex plugin list --marketplace talus-plugins
+```
+
+Verify the installed version, review changed hooks and open a new session. Repeat the read-only request. To change only the key, rerun `configure` in the trusted terminal.
+
+### Uninstall
+
+Run the following to remove both the plugin and its local marketplace.
 
 ```bash
 codex plugin remove talus@talus-plugins
