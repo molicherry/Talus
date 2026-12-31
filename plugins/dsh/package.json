@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-talus",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Manage Talus servers, monitoring, files, and registered services from DeepSeek Harness.",
   "license": "MIT",
   "icon": "./icon.svg",

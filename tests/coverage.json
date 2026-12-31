@@ -1810,7 +1810,7 @@
         "REQ-07"
       ],
       "spec_ref": "tests/coverage.json#/cases/22/scenario",
-      "scenario": "Enforce an 8-MiB retained-output total and 4-MiB per-stream limits, distinguish exact-limit from discarded output, preserve true exit status, and reclaim resources after timeout or cancellation.",
+      "scenario": "Enforce an 8-MiB retained-output total and 4-MiB per-stream limits, allow lower per-request caps, distinguish exact-limit from discarded output, preserve true exit status, and reclaim resources after timeout or cancellation.",
       "implementations": [
         {
           "implementation_id": "impl-07-02",
@@ -1821,6 +1821,28 @@
           },
           "automation_status": "implemented",
           "required": true
+        },
+        {
+          "implementation_id": "impl-07-02-request-limit",
+          "run_id": "go-unit",
+          "implementation": {
+            "path": "backend/internal/service/execlimit_test.go",
+            "symbol": "TestExecRequestStreamLimitIsLocalAndCannotRaiseServerLimits"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "A caller can lower the per-stream cap for one SSH command. Retained and discarded counts and the true exit code survive, and later calls cannot raise the configured limit."
+        },
+        {
+          "implementation_id": "impl-07-02-invalid-limit",
+          "run_id": "go-unit",
+          "implementation": {
+            "path": "backend/internal/handler/exec_test.go",
+            "symbol": "TestExecRejectsInvalidOutputStreamLimitBeforeSSH"
+          },
+          "automation_status": "implemented",
+          "required": true,
+          "verification": "Malformed output limits are rejected with HTTP 400 before dispatch to SSH."
         },
         {
           "implementation_id": "impl-07-02-exact-limit",
@@ -6260,7 +6282,7 @@
           },
           "automation_status": "implemented",
           "required": false,
-          "verification": "Run node --test tests/talus-private-client.test.mjs with Node 24+ and openssl. Controlled HTTPS servers and an ephemeral test CA exercise TLS, redirects, request validation, capability-protected IPC, limits, cancellation, host configuration and atomic file outputs; no live Talus instance or real credential is used."
+          "verification": "Run node --test tests/talus-private-client.test.mjs with Node 24+ and OpenSSL. Controlled HTTPS fixtures cover TLS, redirects, private IPC, deadlines and cancellations, atomic downloads, command outcomes, and recovery of a 13.5 MiB upload after partial writes and lost acknowledgements."
         }
       ]
     },

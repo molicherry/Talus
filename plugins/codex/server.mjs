@@ -15,7 +15,7 @@ const legacyVersions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const tools = [
   {
     name: 'talus_request',
-    description: 'Call the configured Talus HTTPS API. Read the talus skill for scopes, service guides and confirmation rules. Returns status, filtered headers and a text body. Use talus_transfer_setup for binary data or bodies over 1 MiB.',
+    description: 'Call the configured Talus HTTPS API. Read the talus skill for scopes and confirmation rules. Returns status, filtered headers and a text body. Check exec.outcome, exit_code and truncation even on HTTP 200. Inspect remote state before retrying uncertain commands. Use talus_transfer_setup for files and large results.',
     inputSchema: {
       type: 'object', required: ['path'], additionalProperties: false,
       properties: {
@@ -23,13 +23,13 @@ const tools = [
         method: { type: 'string', enum: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], default: 'GET' },
         json: { description: 'Optional JSON request body. Never supply authentication credentials.' },
         headers: { type: 'object', additionalProperties: { type: 'string' }, description: 'Business headers only.' },
-        timeout_ms: { type: 'integer', minimum: 1, maximum: 300000, default: 30000 },
+        timeout_ms: { type: 'integer', minimum: 1, maximum: 300000, description: 'Transport deadline in ms. Default 30000 with extra time for the Exec timeout and cleanup.' },
       },
     },
   },
   {
     name: 'talus_transfer_setup',
-    description: 'Start the local file-transfer broker if needed. Returns TALUS_REQUEST and TALUS_BROKER paths for the bundled Node helper. Never read or share the descriptor contents. Use only on the same machine.',
+    description: 'Start the local file-transfer broker if needed. Returns TALUS_REQUEST and TALUS_BROKER paths for the bundled Node helper. Use --upload-state for resumable SFTP uploads. Keep the descriptor and upload state private. Use only on the same machine.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];

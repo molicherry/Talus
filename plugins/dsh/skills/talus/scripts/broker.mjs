@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
@@ -9,6 +9,7 @@ import { MAX_BODY_BYTES, DEFAULT_TIMEOUT_MS, TalusRequestError, request, validat
 
 const TOKEN_HEADER = 'x-talus-broker-token';
 const TIMEOUT_HEADER = 'x-talus-broker-timeout-ms';
+const UPLOAD_TARGET = 'x-talus-broker-upload-target';
 const TRANSPORT_HEADERS = new Set([
   'host', 'content-length', 'connection', 'transfer-encoding', 'keep-alive',
   'proxy-connection', 'te', 'trailer', 'expect',
@@ -111,9 +112,16 @@ export async function createBroker({ resolveConfig, directory, maxBodyBytes = MA
       req.resume();
       return publicError(res, 400, 'INVALID_TIMEOUT', 'The timeout must be between 1 and 300000 milliseconds.');
     }
+    const target = req.headers[UPLOAD_TARGET];
+    const startUpload = req.method === 'POST' && /^\/api\/v1\/servers\/[1-9]\d*\/sftp\/uploads\/start$/.test(req.url);
+    if (target !== undefined && (startUpload ? target !== 'start' :
+        !/^\/api\/v1\/servers\/[1-9]\d*\/sftp\/uploads(?:\/(?:status|chunk|complete))?(?:\?|$)/.test(req.url))) {
+      req.resume();
+      return publicError(res, 400, 'INVALID_UPLOAD_TARGET', 'Invalid local upload metadata.');
+    }
     const outgoing = {};
     for (const [name, value] of Object.entries(req.headers)) {
-      if (name === TOKEN_HEADER || name === TIMEOUT_HEADER || TRANSPORT_HEADERS.has(name)) continue;
+      if (name === TOKEN_HEADER || name === TIMEOUT_HEADER || name === UPLOAD_TARGET || TRANSPORT_HEADERS.has(name)) continue;
       if (name === 'authorization' || name === 'proxy-authorization' || name === 'x-api-key' || name === 'cookie' || name.startsWith('x-talus-') || typeof value !== 'string') {
         req.resume();
         return publicError(res, 400, 'AUTH_HEADER_FORBIDDEN', 'Authentication headers belong to the Talus host.');
@@ -125,34 +133,53 @@ export async function createBroker({ resolveConfig, directory, maxBodyBytes = MA
     const abort = () => controller.abort();
     req.once('aborted', abort);
     res.once('close', () => { if (!res.writableEnded) abort(); });
-    const timer = setTimeout(abort, timeoutMs);
-    timer.unref?.();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
+    let dispatched = false;
     try {
-      const body = await readIncoming(req, controller.signal, maxBodyBytes);
-      const config = await resolveWhileActive(resolveConfig, controller.signal);
-      if (controller.signal.aborted) throw new TalusRequestError('REQUEST_ABORTED', 'The local request was cancelled.');
+      const body = await readIncoming(req, signal, maxBodyBytes);
+      const config = await resolveWhileActive(resolveConfig, signal);
+      signal.throwIfAborted();
+      // The broker may be reconfigured between chunks. Bind a checkpoint to
+      // the original Hub and credential, without revealing either to the CLI.
+      let binding;
+      if (target !== undefined) {
+        const url = validateBaseUrl(config?.url, { allowHttpLoopback: config?.allowHttpLoopback === true });
+        binding = createHmac('sha256', config.apiKey).update('talus-upload-v1\0')
+          .update(url.href.replace(/\/+$/, '')).digest('base64url');
+        if (!startUpload && !sameToken(target, binding)) {
+          return publicError(res, 400, 'BROKER_UPLOAD_TARGET_CHANGED', 'This transfer belongs to a different Talus configuration.');
+        }
+      }
+      dispatched = true;
       const response = await request({
         baseUrl: config?.url, apiKey: config?.apiKey, allowHttpLoopback: config?.allowHttpLoopback === true,
         method: req.method, path: req.url, headers: outgoing, body,
-        signal: controller.signal, timeoutMs, maxBodyBytes,
+        signal, timeoutMs, maxBodyBytes,
       });
       const bytes = Buffer.from(await response.arrayBuffer());
       const headers = {};
       for (const [name, value] of response.headers) {
-        if (!TRANSPORT_HEADERS.has(name) && name !== TOKEN_HEADER && !value.includes(token)) headers[name] = value;
+        if (!TRANSPORT_HEADERS.has(name) && name !== TOKEN_HEADER && name !== UPLOAD_TARGET && !value.includes(token)) headers[name] = value;
       }
+      if (startUpload && binding && response.ok) headers[UPLOAD_TARGET] = binding;
       const headLength = response.headers.get('content-length');
       headers['content-length'] = req.method === 'HEAD' && headLength && /^\d+$/.test(headLength) ? headLength : String(bytes.length);
       headers.connection = 'close';
       res.writeHead(response.status, headers);
       res.end(bytes);
     } catch (error) {
-      const code = error instanceof TalusRequestError ? error.code : 'BROKER_REQUEST_FAILED';
+      const code = signal.reason?.name === 'TimeoutError' ? 'REQUEST_TIMEOUT'
+        : error instanceof TalusRequestError ? error.code : 'BROKER_REQUEST_FAILED';
       const status = code === 'BODY_TOO_LARGE' ? 413 : code.startsWith('INVALID_') || code === 'AUTH_HEADER_FORBIDDEN' ? 400
         : code === 'REQUEST_TIMEOUT' || controller.signal.aborted ? 504 : 502;
-      publicError(res, status, code, 'The Talus request could not be completed; check the host configuration.');
+      // Only the transport produces these fixed messages. A credential
+      // provider's exception text must never cross the IPC boundary.
+      let message = 'The Talus request could not be completed. Check the host configuration and connectivity.';
+      if (code === 'REQUEST_TIMEOUT') message = 'The broker deadline expired.';
+      else if (dispatched && code === 'REQUEST_FAILED') message = error.message;
+      publicError(res, status, code, message);
     } finally {
-      clearTimeout(timer); req.off('aborted', abort); active.delete(controller);
+      req.off('aborted', abort); active.delete(controller);
     }
   }
   const server = createServer({ maxHeaderSize: 16 * 1024 }, (req, res) => {

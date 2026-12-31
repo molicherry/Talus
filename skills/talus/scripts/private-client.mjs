@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { execSummary, isExec, requestTimeout, textExecBody, UNKNOWN_EXEC } from './exec.mjs';
 
 export const MAX_BODY_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -10,7 +11,7 @@ const FORBIDDEN_HEADERS = new Set([
   'expect', 'keep-alive',
 ]);
 const RESPONSE_PRIVATE_HEADERS = new Set([
-  'authorization', 'proxy-authorization', 'x-api-key', 'x-talus-broker-token', 'set-cookie',
+  'authorization', 'proxy-authorization', 'x-api-key', 'x-talus-broker-token', 'x-upload-token', 'set-cookie',
   'connection', 'transfer-encoding', 'keep-alive', 'proxy-connection', 'trailer',
 ]);
 
@@ -19,6 +20,27 @@ export class TalusRequestError extends Error {
     super(message);
     this.name = 'TalusRequestError';
     this.code = code;
+  }
+}
+
+// Fetch errors may contain URLs or other private request details. Only expose
+// these fixed categories, never the exception text or its cause.
+function transportFailure(error) {
+  switch (error?.cause?.code) {
+    case 'ENOTFOUND': case 'EAI_AGAIN':
+      return 'The Talus host name could not be resolved. Check DNS and proxy settings.';
+    case 'UND_ERR_CONNECT_TIMEOUT': case 'ETIMEDOUT':
+      return 'The connection to Talus timed out. Check the network and proxy.';
+    case 'ECONNRESET': case 'EPIPE': case 'UND_ERR_SOCKET':
+      return 'The connection to Talus closed before the response finished.';
+    case 'ECONNREFUSED': case 'ENETUNREACH': case 'EHOSTUNREACH':
+      return 'The Talus endpoint is unreachable or refused the connection.';
+    case 'ERR_TLS_CERT_ALTNAME_INVALID': case 'DEPTH_ZERO_SELF_SIGNED_CERT':
+    case 'SELF_SIGNED_CERT_IN_CHAIN': case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':
+    case 'CERT_HAS_EXPIRED': case 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY':
+      return 'The Talus TLS certificate could not be verified. Check the hostname and trusted certificate chain.';
+    default:
+      return 'The Talus request failed. Verify connectivity and TLS trust.';
   }
 }
 
@@ -144,7 +166,7 @@ async function readBounded(response, maxBytes, signal) {
       const { done, value } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > maxBytes) fail('RESPONSE_TOO_LARGE', 'The Talus response exceeds its byte limit.');
+      if (length > maxBytes) fail('RESPONSE_TOO_LARGE', 'The Talus response exceeds its byte limit. For large results use the bundled helper with --output FILE.');
       chunks.push(Buffer.from(value));
     }
     return Buffer.concat(chunks, length);
@@ -186,10 +208,8 @@ export async function request({ baseUrl, apiKey, method = 'GET', path, headers =
   if (['GET', 'HEAD'].includes(verb) && bytes.length) fail('INVALID_BODY', 'GET and HEAD requests cannot have a body.');
   outgoing.set('accept-encoding', 'identity');
   outgoing.set('X-API-Key', apiKey);
-  const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(), timeoutMs);
-  timer.unref?.();
-  const combined = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
     combined.throwIfAborted();
     const response = await fetch(url, {
@@ -218,18 +238,41 @@ export async function request({ baseUrl, apiKey, method = 'GET', path, headers =
     });
   } catch (error) {
     if (error instanceof TalusRequestError) throw error;
-    if (signal?.aborted) fail('REQUEST_ABORTED', 'The Talus request was cancelled.');
-    if (deadline.signal.aborted) fail('REQUEST_TIMEOUT', 'The Talus request timed out.');
-    fail('REQUEST_FAILED', 'The Talus request failed; verify connectivity and TLS trust.');
-  } finally { clearTimeout(timer); }
+    if (combined.aborted) {
+      if (combined.reason?.name === 'TimeoutError') fail('REQUEST_TIMEOUT', 'The Talus request timed out.');
+      fail('REQUEST_ABORTED', 'The Talus request was cancelled.');
+    }
+    fail('REQUEST_FAILED', transportFailure(error));
+  }
 }
 
 /** Shared host-tool response for DSH and Codex. Files stay on the local broker path. */
 export async function requestText(options) {
-  const response = await request({ ...options, maxBodyBytes: 1024 * 1024 });
+  const { method, path, json } = options;
+  const exec = isExec(method, path);
+  let response;
+  try {
+    response = await request({
+      ...options, maxBodyBytes: 1024 * 1024,
+      json: exec ? textExecBody(json) : json,
+      timeoutMs: requestTimeout(method, path, json, options.timeoutMs),
+    });
+  } catch (error) {
+    if (exec && error instanceof TalusRequestError &&
+        ['REQUEST_TIMEOUT', 'REQUEST_ABORTED', 'REQUEST_FAILED', 'RESPONSE_TOO_LARGE',
+          'REDIRECT_FORBIDDEN', 'RESPONSE_ENCODING_FORBIDDEN', 'CREDENTIAL_IN_RESPONSE'].includes(error.code)) {
+      throw new TalusRequestError(error.code, error.message + ' ' + UNKNOWN_EXEC);
+    }
+    throw error;
+  }
   const type = response.headers.get('content-type') ?? '';
   if (type && !/^(?:text\/|application\/(?:[\w.-]+\+)?json(?:\s*;|$))/i.test(type)) {
-    throw new TalusRequestError('BINARY_RESPONSE', 'Use the bundled Talus request helper with --output for binary responses.');
+    const message = 'Use the bundled Talus request helper with --output for binary responses.';
+    throw new TalusRequestError('BINARY_RESPONSE', exec ? message + ' ' + UNKNOWN_EXEC : message);
   }
-  return { status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() };
+  const body = await response.text();
+  return {
+    status: response.status, ...(exec && { exec: execSummary(response.status, body) }),
+    headers: Object.fromEntries(response.headers), body,
+  };
 }

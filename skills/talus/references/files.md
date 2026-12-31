@@ -37,11 +37,11 @@ file API scopes. File scopes also do not grant permissions beyond the SSH accoun
 - Each binary transfer request has a 10-minute budget and 30-second read/write idle limits.
   Serialize operations per server when `429 sftp_busy` is returned.
 
-The CLI has a separate 30-second deadline by default. For a longer transfer, set
-`--timeout-ms 300000` (five minutes, the maximum). The request ends when either
-the client deadline or a backend budget expires; a timeout does not establish
-whether a mutation took effect. Inspect the destination or resumable-upload
-status before retrying a write.
+The CLI normally allows 30 seconds per exchange. With `--upload-state` it
+allows 120 seconds per request, including final verification. Override with
+`--timeout-ms` up to 300000 ms. A shell, network proxy or host can have a
+shorter deadline. After a timeout inspect the destination or resumable upload
+status before trying a write again.
 
 Use the helper's `--query KEY=VALUE` options to URL-encode query paths. Paths are
 literal filesystem paths: do not expand them through a shell. Use
@@ -86,7 +86,9 @@ node "$TALUS_REQUEST" --broker "$TALUS_BROKER" --method GET \
   --query 'path=/home/deploy'
 ```
 
-Upload an existing local `data.bin`, preserving an existing remote destination:
+For a small file on a reliable connection, upload an existing local `data.bin`
+and preserve an existing remote destination. For large or slow uploads go
+directly to [Resume an upload](#resume-an-upload).
 
 ```bash
 node "$TALUS_REQUEST" --broker "$TALUS_BROKER" --method POST \
@@ -116,6 +118,58 @@ decision about the intended destination, not an automatic overwrite retry.
 
 ## Resume an upload
 
+Use this mode from the first request for files over 1 MiB or slow connections.
+Select a new state filename in a trusted private directory outside the repository.
+Keep it available across shell invocations. Only the helper should read it.
+The file contains a private upload ticket and transfer metadata. Unix permissions
+are `0600`. Restrict the directory ACL on Windows. Never print, share or commit it.
+
+```bash
+# Example in an existing private directory. Keep this same path for recovery.
+STATE="$HOME/.config/talus/data-upload.json"
+SFTP="/api/v1/servers/$TALUS_SERVER_ID/sftp"
+
+node "$TALUS_REQUEST" --broker "$TALUS_BROKER" --method POST \
+  --path "$SFTP/upload" --query 'path=/home/deploy/data.bin' \
+  --data-file data.bin --upload-state "$STATE"
+```
+
+The helper uses a single snapshot of the source, computes its SHA-256 and
+sends 512 KiB chunks sequentially. The Hub verifies the size and digest before
+publication. Existing files are preserved unless the user explicitly requested
+replacement and you supplied `--query overwrite=true` from the start.
+Progress goes to stderr. Success prints the size and digest and removes the
+state file. The helper cannot resume an earlier single-request upload.
+
+After an interruption, inspect the existing state with this read-only check.
+It uses the `files:write` status endpoint and prints only the confirmed offset,
+total size and completion flag.
+
+```bash
+node "$TALUS_REQUEST" --broker "$TALUS_BROKER" --method POST \
+  --path "$SFTP/uploads/status" --upload-state "$STATE"
+```
+
+To resume, run the **same upload command** with the same source, destination,
+overwrite choice and state file. A restarted broker must use the original Hub
+and API key. If either changes, the broker stops before forwarding a ticket or
+file data to the new configuration. The helper queries the actual offset
+before sending any more bytes. If a chunk acknowledgement is lost, it can
+continue after confirming progress. If publication was already confirmed it
+finishes locally. Avoid concurrent invocations for one state file. A lost
+start acknowledgement may leave no usable ticket. Inspect remote state
+before starting over. Never reuse a checkpoint across Talus instances.
+
+Only when abandoning an upload, discard the pending temporary file with the
+same credentials. This does not undo publication.
+
+```bash
+node "$TALUS_REQUEST" --broker "$TALUS_BROKER" --method DELETE \
+  --path "$SFTP/uploads" --upload-state "$STATE"
+```
+
+### Protocol for custom clients
+
 1. Compute the full local file's byte size and SHA256 hex digest. Keep the source
    file unchanged for the transfer. Start with
    `POST /uploads/start {"path":"...","size":123,"sha256":"<64 hex digits>","overwrite":false}`.
@@ -124,8 +178,8 @@ decision about the intended destination, not an automatic overwrite retry.
 3. Send bytes beginning at the confirmed offset using
    `PUT /uploads/chunk?offset=<offset>&size=<chunk bytes>` with `X-Upload-Token`;
    the broker supplies the Talus authentication header. The upload token is a
-   transfer token, not the Talus API key, and can be supplied with the helper's
-   `--header` option. Each chunk is at most 1 MiB. If Content-Length is set, it
+   transfer token. Keep it out of shell arguments and logs. Each chunk is at
+   most 1 MiB. If Content-Length is set, it
    must match `size`. Advance from the returned offset.
 4. After a timeout, disconnect, or offset conflict, call
    `POST /uploads/status {"token":"..."}` before sending more bytes. Some bytes

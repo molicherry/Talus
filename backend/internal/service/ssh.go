@@ -119,7 +119,19 @@ func (s *SSHService) SetLeaseObserver(observer func(consumer LeaseConsumer, delt
 
 // Exec runs a command on a target server via SSH.
 func (s *SSHService) Exec(ctx context.Context, serverID uint, command string, timeout time.Duration) (*ExecResult, error) {
+	return s.ExecWithStreamLimit(ctx, serverID, command, timeout, 0)
+}
+
+// ExecWithStreamLimit lets a caller lower the retained bytes per stream for
+// this command. Zero uses the server settings. Always drain both SSH streams.
+func (s *SSHService) ExecWithStreamLimit(ctx context.Context, serverID uint, command string, timeout time.Duration, streamLimit int64) (*ExecResult, error) {
 	s = s.settingsSnapshot()
+	if streamLimit > 0 && streamLimit < s.outputStreamLimit {
+		// The snapshot may be the shared service when runtime settings are off.
+		limited := *s
+		limited.outputStreamLimit = streamLimit
+		s = &limited
+	}
 	if timeout <= 0 {
 		timeout = s.execDefaultTimeout
 	}

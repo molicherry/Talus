@@ -1,6 +1,6 @@
 {
   "name": "talus",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Manage servers, monitoring, SFTP files and registered services through a scoped Talus HTTPS connection.",
   "homepage": "https://github.com/molicherry/Talus/tree/main/plugins/codex",
   "repository": "https://github.com/molicherry/Talus",

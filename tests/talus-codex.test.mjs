@@ -94,7 +94,7 @@ async function fixture(t) {
 }
 
 test('Codex plugin is portable and keeps Talus credentials in the MCP host', async t => {
-  const { calls, config, env, home, binary, save } = await fixture(t);
+  const { calls, config, directory, env, home, binary, save } = await fixture(t);
   const marketplace = JSON.parse(await readFile(join(root, '.agents/plugins/marketplace.json')));
   const entry = marketplace.plugins.find(plugin => plugin.name === 'talus');
   assert.equal(entry.source.source, 'local');
@@ -162,6 +162,24 @@ test('Codex plugin is portable and keeps Talus credentials in the MCP host', asy
     await save(second);
     assert.equal(data(await tool({ path: '/api/v1/denied' })).status, 403);
     assert.equal(calls.at(-1).key, second);
+  });
+
+  await t.test('Codex reports remote failure and truncation separately from transport status', async () => {
+    const path = '/api/v1/servers/7/exec';
+    const command = { path, method: 'POST', json: { command: 'fixture', timeout: 90 } };
+    directory.set('/proxy' + path, () => [200, { exit_code: 1, stderr_truncated: true }]);
+    const failed = data(await tool(command));
+    assert.equal(failed.status, 200);
+    assert.equal(failed.exec.outcome, 'failed');
+    assert.equal(failed.exec.exit_code, 1);
+    assert.equal(failed.exec.stderr_truncated, true);
+    assert.equal(JSON.parse(calls.at(-1).body).output_stream_limit, 65536);
+    directory.set('/proxy' + path, () => [504, null]);
+    const before = calls.length;
+    const lost = data(await tool(command));
+    assert.equal(lost.exec.outcome, 'unknown');
+    assert.match(lost.exec.guidance, /before retrying/);
+    assert.equal(calls.length, before + 1);
   });
 
   await t.test('rejects external targets, authentication overrides, redirects and non-text responses', async () => {
