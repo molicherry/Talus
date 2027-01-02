@@ -1,8 +1,12 @@
 # Windows Server monitoring
 
+[Home](../README.md) · [简体中文](windows-monitoring.zh-CN.md) · [Setup](#setup) · [Troubleshooting](#troubleshooting) · [Removal](#removal-receipts-and-retries)
+
 Talus includes a native Windows amd64 agent. The Hub installs it through
 OpenSSH/SFTP, then an automatic Windows service reports over outbound WSS/HTTPS.
 Normal monitoring uses no SSH sessions and requires no additional inbound port.
+
+## Supported platforms
 
 The initial targets are Windows Server 2019, 2022 and 2025 x64. Native CI covers
 2022 and 2025; 2019 still needs deployment-specific acceptance. ARM64 and 32-bit
@@ -29,6 +33,17 @@ compatibility for the browser terminal or file browser.
 5. Wait for monitoring to report ready/online. Agent traffic uses WSS with HTTPS
    fallback independently of the SSH connection route.
 
+### Read-only preflight
+
+On the Windows node run these checks in Windows PowerShell. Replace the example URL. Expect a 64-bit OS, Windows PowerShell 5.1 or newer, both services running and `ok` from the Hub. The request tests the interactive user's trust and network path. Confirm the service account separately in **System settings → Node monitoring status**.
+
+```powershell
+[Environment]::Is64BitOperatingSystem
+$PSVersionTable.PSVersion
+Get-Service -Name sshd, Schedule
+(Invoke-RestMethod -Uri 'https://talus.example.com/healthz' -TimeoutSec 15).data.status
+```
+
 ## Lifecycle
 
 The service is `Talus-Agent-<installation ID>`, running as LocalSystem with
@@ -50,16 +65,23 @@ revokes the node credential but remote files/services need manual cleanup. Switc
 not move the machine-wide installation. A stable deployment lock remains outside
 the removed directory to serialize pending activations and removal.
 
-If deployment fails, check administrator privileges, SFTP, Task Scheduler,
-ProgramData access, outbound HTTPS/WSS and machine-wide certificate trust. Failed
-metrics remain missing with a reported collection error instead of fabricated
-zero values.
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Unsupported platform | Verify x64 Windows and that the SSH default shell can run `powershell.exe`. |
+| Cannot manage the service | Check administrator access, Windows PowerShell, Task Scheduler and local ProgramData write access. |
+| Upload fails | Verify OpenSSH's SFTP subsystem and the [saved SSH route](operations.md#ssh-routes). |
+| Checksum mismatch | Inspect antivirus or endpoint protection events. Keep integrity checking enabled. |
+| Health check fails | Check access from LocalSystem, machine certificate trust and the [proxy paths](deployment.md#https-and-reverse-proxy-access). |
+| A metric is missing | Check performance counters, disk access and the relevant OS API. A failed measurement is missing, never an invented zero. |
 
 ## Native verification
 
-From an administrator PowerShell in `backend`:
+In an administrator PowerShell start from the repository root.
 
 ```powershell
+cd backend
 $env:TALUS_WINDOWS_INTEGRATION='1'
 go test -v -count=1 ./internal/agentclient ./internal/agentwire ./internal/agentwindows
 ```
@@ -119,7 +141,7 @@ download script. An unavailable HTTP path can fall back to SFTP; HTTP 429/503
 and interrupted pulls with new bytes retain progress and retry after thirty
 seconds. Reads are bounded by both an idle limit and the remaining transfer
 budget so progress can be reported before SSH cancellation. See
-[Monitoring agent upgrades](../README.md#monitoring-agent-upgrades) for shared
+[Monitoring agent upgrades](operations.md#monitoring-agent-upgrades) for shared
 transfer, queue and retry rules.
 
 ## Changing operating system or ProgramData

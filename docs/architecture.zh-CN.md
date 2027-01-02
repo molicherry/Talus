@@ -1,22 +1,35 @@
 # 架构说明
 
-[English](architecture.md) | 简体中文
+[中文首页](README.zh-CN.md) · [English](architecture.md) · [源码地图](#源码地图) · [权限校验](#请求权限与审计) · [验证](#选择验证方式)
 
 Talus 是自托管的单用户服务器管理平台。React 应用访问 Go Hub，数据存储于 PostgreSQL 与 TimescaleDB。Hub 通过 SSH/SFTP 管理 Linux 主机，并在 Linux、Windows 上安装常驻监控 Agent。Windows 监控支持不代表终端或文件浏览器已完整兼容 Windows。
 
 ## 运行链路
 
 ```mermaid
-flowchart LR
-    UI[React 浏览器界面] -->|REST 与终端 WebSocket| Hub[Go Hub]
-    Caller[API Key 调用方] -->|受权限限制的 REST| Hub
+flowchart TB
+    UI[React 浏览器界面] -->|REST + WebSocket| Hub[Go Hub]
+    Tool[AI 工具] -->|本地调用或 IPC| Host[插件宿主或凭据代理]
+    Host -->|按权限访问 HTTPS| Hub
+    Caller[API 客户端] -->|按权限访问 REST| Hub
     Hub --> DB[(PostgreSQL + TimescaleDB)]
-    Hub -->|SSH/SFTP 管理与部署| Node[被管理服务器]
+    Hub -->|SSH / SFTP| Node[被管理服务器]
     Agent[节点常驻 Agent] -->|出站 WSS / HTTPS| Hub
-    Hub -->|注入凭据的 HTTP 转发| Upstream[已注册服务]
+    Hub -->|HTTP 转发| Upstream[已注册服务]
+    style Hub fill:#164e85,color:#ffffff,stroke:#164e85
 ```
 
 管理和监控使用独立连接。SSH 支持直连、单个 SSH 跳板或 SOCKS5；常驻 Agent 独立访问配置的 Hub 地址。服务转发由 Hub 访问注册的服务 URL，将服务归属到服务器用于权限范围管理，不会建立 SSH 隧道。
+
+### 技术栈
+
+| 层级 | 技术 |
+|------|------|
+| 后端 | Go、[chi](https://github.com/go-chi/chi)、[GORM](https://gorm.io)、[gorilla/websocket](https://github.com/gorilla/websocket)、[golang-jwt](https://github.com/golang-jwt/jwt) |
+| 前端 | React 19、TypeScript、[Vite](https://vite.dev)、[Tailwind CSS](https://tailwindcss.com)、[xterm.js](https://xtermjs.org) |
+| 数据库 | PostgreSQL 16 + [TimescaleDB](https://www.timescale.com) |
+| 监控 Agent | Go + [gopsutil](https://github.com/shirou/gopsutil) |
+| 部署 | Docker Compose |
 
 ## 源码地图
 
@@ -46,9 +59,9 @@ model 包同时包含存储和响应结构，不是独立的完整公开 API 规
 
 [cmd/server/main.go](../backend/cmd/server/main.go) 是依赖组装入口。在提供请求服务前，它校验部署配置及全部必需 Agent 制品，准备数据库 schema 与迁移，加载已保存设置并迁移加密记录。失败会停止启动，初始化成功后才启动后台任务和 HTTP 服务。
 
-运行时设置以数据库覆盖值优先于部署环境和默认值。服务读取运行时快照；已开始的操作保留捕获的预算，容量分配修改需重启。设置写入和审计详情在同一事务提交。参数列表由 [README 配置说明](README.zh-CN.md#配置项)维护，详细中文参考见[系统设置](system-settings.zh-CN.md)。
+运行时设置以数据库覆盖值优先于部署环境和默认值。服务读取运行时快照；已开始的操作保留捕获的预算，容量分配修改需重启。设置写入和审计详情在同一事务提交。参数列表和生效方式见[系统设置](system-settings.zh-CN.md)。
 
-数据库须与主密钥一起保留。Schema 或加密变更需要考虑已有记录和重启行为；仅切换镜像标签不能安全回滚数据库，见[升级流程](README.zh-CN.md#docker-升级与加密数据)。
+数据库须与主密钥一起保留。Schema 或加密变更需要考虑已有记录和重启行为；仅切换镜像标签不能安全回滚数据库，见[升级流程](deployment.zh-CN.md#升级-hub)。
 
 ## 请求、权限与审计
 
@@ -57,6 +70,15 @@ model 包同时包含存储和响应结构，不是独立的完整公开 API 规
 JWT token version 和 API Key permission revision 协调认证与持续终端会话。编辑权限保持密钥值不变，轮换则更换密钥值。新增接口须显式接入现有权限规则，不能只依靠前端隐藏入口。
 
 JSON handler 使用统一响应、错误 envelope 和稳定原因码；下载及服务转发使用各自的二进制或上游响应。使用日志记录有界操作元数据和结果，秘密值查看采用专门鉴权、限流及审计。秘密值、命令内容和文件内容不得泄漏到普通列表或操作日志中。新增操作时遵循现有 handler/service 路径。
+
+### 去哪里核对一次授权决定
+
+| 要核实的问题 | 先看哪里 |
+| --- | --- |
+| 接口公开还是需要认证 | [路由注册](../backend/internal/server/router.go)和独立的 Agent 认证逻辑 |
+| 这把密钥能否操作目标服务器 | 先看[权限中间件](../backend/internal/server/middleware/scope.go)，再看 handler 和 service 对具体资源的检查 |
+| AI 请求如何认证 | [宿主配置](ai.zh-CN.md)提供受限密钥，[代理](../skills/talus/scripts/broker.mjs)将本地助手的调用绑定到指定 HTTPS 目标 |
+| 远程命令是否执行完成 | [命令结果](ai.zh-CN.md#检查命令结果)分别说明 HTTP 状态、SSH 退出码、输出截断和结果未知的情形 |
 
 ### API Key 必须保持的约定
 
@@ -69,7 +91,7 @@ JSON handler 使用统一响应、错误 envelope 和稳定原因码；下载及
 - [权限 schema 准备](../backend/internal/repository/apikey_permissions.go)在 AutoMigrate 前执行，区分缺少 scopes 列和已有空权限。仅缺列的旧库补入冻结的兼容基线，已有 null/空 scopes 不套用当前默认值。权限数据格式错误会阻止启动。旧 `services:read` 自动补权已退役，重启或恢复其迁移标记都不会重新授权。
 - 权限准备、密文迁移和所有者回填独立执行。仅有哈希、无法恢复明文的旧 Key 仍可使用，轮换后生成可恢复的新密钥。升级恢复仍需数据库与主密钥备份。
 
-面向用户的操作由 [README 的 API Key 说明](README.zh-CN.md#2-创建-api-密钥)维护；请求与持久化行为由 handler、service 和 repository 负责。迁移、事务及终端测试继续登记在[验收清单](../tests/coverage.md)中。
+操作步骤见 [API 密钥指南](ai.zh-CN.md#创建-api-密钥)。请求与持久化行为由 handler、service 和 repository 负责。迁移、事务及终端测试继续登记在[验收清单](../tests/coverage.md)中。
 
 ## 远端操作
 
@@ -83,7 +105,7 @@ SSH service 解析加密凭据、已经确认的主机密钥和当前连接路�
 
 生产入口创建 `ResidentMonitor`，负责协调 Agent 安装及设置同步，不会为每次采样执行 SSH 命令。service 包仍保留旧的 `MonitorService` 采集路径和测试；不能据此判断生产仍通过 SSH 采样。
 
-安装任务在独立的传输与激活名额之间保留同一个节点所有权。SSH 监督引导命令和 SFTP 传输；节点也可用已有节点凭据从 Hub 拉取按摘要寻址的不可变制品。私有内容缓存跨重试保留，支持字节范围续传，并在激活前校验。制品接口复用节点认证，不使用管理员/API-key 权限，也不会更新监控在线状态。安装时限、队列上限和重试规则由[监控 Agent 升级](README.zh-CN.md#监控-agent-升级)维护。
+安装任务在独立的传输与激活名额之间保留同一个节点所有权。SSH 监督引导命令和 SFTP 传输；节点也可用已有节点凭据从 Hub 拉取按摘要寻址的不可变制品。私有内容缓存跨重试保留，支持字节范围续传，并在激活前校验。制品接口复用节点认证，不使用管理员/API-key 权限，也不会更新监控在线状态。安装时限、队列上限和重试规则由[监控 Agent 升级](operations.zh-CN.md#监控-agent-升级)维护。
 
 Agent 本地采集，将待发送样本保存在持久队列，使用节点专属凭据经 WSS 上报并在必要时回退 HTTPS。事务去重落库后才确认样本。UI 分别展示连接、采集和持久化数据新鲜度，其中一项健康不代表其他项健康。历史指标使用有预算限制的原始或聚合查询，见[监控 API](../skills/talus/references/metrics.md)。
 
@@ -99,4 +121,4 @@ Linux 安装使用 systemd 系统或用户服务；Windows 使用原生服务、
 
 ## 选择验证方式
 
-单元测试位于对应 Go 包或 `frontend/tests`，中央验收清单引用其实现。数据库启动、真实 HTTP/WS/SSH 链路、浏览器回归、镜像校验和原生 Windows 检查验证不同路径。[tests/README.md](../tests/README.md)负责 M1–M5 要求与证据规则。模拟 API 的浏览器通过、可执行文件交叉编译成功和原生 Windows 生命周期验证是不同证据。
+单元测试位于对应 Go 包或 `frontend/tests`，中央验收清单引用其实现。数据库启动、真实 HTTP/WS/SSH 链路、浏览器回归、镜像校验和原生 Windows 检查验证不同路径。[测试手册](../tests/README.zh-CN.md)负责 M1–M5 要求与证据规则。模拟 API 的浏览器通过、可执行文件交叉编译成功和原生 Windows 生命周期验证是不同证据。

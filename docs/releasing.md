@@ -1,10 +1,17 @@
 # Releases and tags
 
-[简体中文](releasing.zh-CN.md)
+[Home](../README.md) · [简体中文](releasing.zh-CN.md) · [Prepare](#prepare-a-release) · [Review](#review-and-publish) · [Recovery](#recovery)
 
 Maintainers tag a commit already merged into `main`. CI publishes a versioned
 image and creates a Release draft. After a maintainer reviews and publishes it,
 the promotion workflow advances the same image digest to `latest`.
+
+| Goal | Procedure |
+| --- | --- |
+| Update a running installation | [Back up and upgrade the Hub](deployment.md#upgrade-the-hub) |
+| Describe changes in a pull request | [Add user-facing notes in either language](#pull-request-notes) |
+| Publish a Hub image | Choose a [tag type](#versions-and-tags), verify the commit and follow the review steps below. |
+| Refresh an installed AI plugin | Use the [component update guide](ai.md#what-to-update). Publishing a Hub image does not replace a local plugin. |
 
 ## Required agent artifacts
 
@@ -245,7 +252,7 @@ Switching languages applies immediately without another GitHub request. Notes ar
 rendered as Markdown headings, lists, emphasis, code and links. Raw HTML and images
 are disabled, links require HTTPS, and translation is not automatic.
 **View on GitHub** opens the original Release with both languages. Check/cache
-intervals are described in [update notifications](../README.md#update-notifications).
+intervals are described in [update notifications](deployment.md#update-notifications).
 
 ## Repository configuration
 
